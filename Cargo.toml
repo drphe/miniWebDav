@@ -1,6 +1,6 @@
 [package]
 name = "extra-icon-folder"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 
 [[bin]]
@@ -21,7 +21,6 @@ windows-sys = { version = "0.61", features = [
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Dwm",
     "Win32_Storage_FileSystem",
-    "Win32_Storage_Packaging_Appx",
     "Win32_System_Com",
     "Win32_System_LibraryLoader",
     "Win32_System_Registry",

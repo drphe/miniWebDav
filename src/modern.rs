@@ -1,35 +1,36 @@
-use crate::windows::wide;
+use crate::windows::{self, wide};
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     mem::size_of,
     os::windows::{ffi::OsStringExt, process::CommandExt},
     path::PathBuf,
     process::Command,
-    ptr::{null, null_mut},
+    ptr::null,
 };
 use windows_sys::Win32::{
-    Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND},
-    Storage::Packaging::Appx::{GetPackagesByPackageFamily, PACKAGE_ID, PackageFamilyNameFromId},
+    Foundation::HWND,
     System::SystemInformation::{GetSystemDirectoryW, GetVersionExW, OSVERSIONINFOW},
     UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
 };
 
-const PACKAGE: &str = "ExtraIconFolder.Menu.msix";
 const CERTIFICATE: &str = "ExtraIconFolder.Menu.cer";
 const CREATE_NO_WINDOW: u32 = 0x08000000;
-const SETUP: &str = "$ErrorActionPreference='Stop'; \
-    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); \
-    $package = Get-AppxPackage -Name 'drphe.ExtraIconFolder.Menu' | \
-       Where-Object { $_.Publisher -eq 'CN=ExtraIconFolder' }; ";
-const INSTALL: &str = "Add-AppxPackage -Path (Join-Path $env:EXTRA_ICON_FOLDER_INSTALL 'ExtraIconFolder.Menu.msix') \
-    -ExternalLocation $env:EXTRA_ICON_FOLDER_INSTALL -ErrorAction Stop";
+const MENU_SCRIPT: &str = include_str!("modern_menu.ps1");
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Off,
+    Active,
+    Old,
+    NeedsRepair,
+}
 
 pub fn supported() -> bool {
     let mut version = OSVERSIONINFOW {
         dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
         ..Default::default()
     };
-    // The executable's compatibility manifest declares the Windows 10/11 platform.
+    // The compatibility manifest opts in to the actual Windows 10/11 build number.
     let ok = unsafe { GetVersionExW(&mut version) } != 0;
     ok && (version.dwMajorVersion > 10
         || version.dwMajorVersion == 10 && version.dwBuildNumber >= 22000)
@@ -41,7 +42,16 @@ fn install_directory() -> Result<PathBuf> {
     Ok(path)
 }
 
-fn powershell(command: &str) -> Result<String> {
+fn log_error(error: &str) {
+    if let Some(root) = std::env::var_os("LOCALAPPDATA") {
+        let folder = PathBuf::from(root).join("ExtraIconFolder");
+        if std::fs::create_dir_all(&folder).is_ok() {
+            let _ = std::fs::write(folder.join("menu-error.log"), error);
+        }
+    }
+}
+
+fn powershell(action: &str) -> Result<String> {
     let mut utf16 = vec![0; 32768];
     let length = unsafe { GetSystemDirectoryW(utf16.as_mut_ptr(), utf16.len() as u32) } as usize;
     ensure!(
@@ -52,100 +62,93 @@ fn powershell(command: &str) -> Result<String> {
         .join(r"WindowsPowerShell\v1.0\powershell.exe");
     let result = Command::new(powershell)
         .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
-        .arg(format!("{SETUP}{command}"))
+        .arg(MENU_SCRIPT)
         .env("EXTRA_ICON_FOLDER_INSTALL", install_directory()?)
+        .env("EXTRA_ICON_FOLDER_MENU_ACTION", action)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .context("Không mở được PowerShell của Windows")?;
 
     if !result.status.success() {
         let error = String::from_utf8_lossy(&result.stderr);
-        if error.to_ascii_lowercase().contains("0x800b0109") {
-            bail!(
-                "Windows chưa tin cậy chứng chỉ. Mở Chứng chỉ… để kiểm tra và cài vào Trusted People."
-            );
+        log_error(&error);
+        let lower = error.to_ascii_lowercase();
+        if lower.contains("extra_icon_folder_cert_not_trusted") || lower.contains("0x800b0109") {
+            bail!("Hãy mở Chứng chỉ… và cài chứng chỉ mới vào Máy tính cục bộ → Trusted People.");
         }
-        let summary: String = error
-            .lines()
-            .next()
-            .unwrap_or("Hãy kiểm tra dịch vụ cài gói của Windows.")
-            .trim()
-            .chars()
-            .take(150)
-            .collect();
-        bail!("Windows không đăng ký được gói menu. {summary}");
+        if lower.contains("0x80073d02") {
+            bail!("Windows đang dùng gói menu (0x80073D02). Khởi động lại Explorer rồi thử lại.");
+        }
+        let code = lower
+            .split(|c: char| !(c.is_ascii_alphanumeric()))
+            .find(|word| {
+                word.len() == 10
+                    && word.starts_with("0x")
+                    && word[2..].bytes().all(|b| b.is_ascii_hexdigit())
+            });
+        if let Some(code) = code {
+            bail!("Windows báo lỗi gói menu {code}. Xem menu-error.log trong LocalAppData.");
+        }
+        bail!("Windows không xử lý được gói menu. Xem menu-error.log trong LocalAppData.");
     }
     Ok(String::from_utf8_lossy(&result.stdout).trim().to_owned())
 }
 
-pub fn enabled() -> Result<bool> {
-    if !supported() {
-        return Ok(false);
-    }
-    let mut name = wide("drphe.ExtraIconFolder.Menu");
-    let mut publisher = wide("CN=ExtraIconFolder");
-    let id = PACKAGE_ID {
-        name: name.as_mut_ptr(),
-        publisher: publisher.as_mut_ptr(),
-        ..Default::default()
-    };
-    let mut family = [0_u16; 128];
-    let mut length = family.len() as u32;
-    let result = unsafe { PackageFamilyNameFromId(&id, &mut length, family.as_mut_ptr()) };
-    if result != ERROR_SUCCESS {
-        return Err(std::io::Error::from_raw_os_error(result as i32))
-            .context("Không xác định được định danh gói menu");
-    }
-    let mut count = 0;
-    let mut size = 0;
-    let result = unsafe {
-        GetPackagesByPackageFamily(
-            family.as_ptr(),
-            &mut count,
-            null_mut(),
-            &mut size,
-            null_mut(),
-        )
-    };
-    match result {
-        ERROR_SUCCESS => Ok(count != 0),
-        ERROR_INSUFFICIENT_BUFFER => Ok(true),
-        code => Err(std::io::Error::from_raw_os_error(code as i32))
-            .context("Không đọc được trạng thái gói menu"),
+fn state_from_output(output: &str) -> Result<State> {
+    match output.lines().last() {
+        Some("off") => Ok(State::Off),
+        Some("on") => Ok(State::Active),
+        Some("old") => Ok(State::Old),
+        Some("repair") => Ok(State::NeedsRepair),
+        _ => bail!("Windows không trả về trạng thái gói menu"),
     }
 }
 
-pub fn enable() -> Result<()> {
+pub fn status() -> Result<State> {
+    if !supported() {
+        return Ok(State::Off);
+    }
+    state_from_output(&powershell("status")?)
+}
+
+pub fn enable(repair: bool) -> Result<State> {
     ensure!(supported(), "Menu chính cần Windows 11");
-    ensure!(
-        install_directory()?.join(PACKAGE).is_file(),
-        "Thiếu gói menu. Hãy chạy bộ cài ExtraIconFolder."
-    );
-    powershell(INSTALL)?;
-    ensure!(
-        enabled()?,
-        "Windows chưa đăng ký gói menu cho tài khoản này"
-    );
-    crate::windows::notify_menu();
-    Ok(())
+    let state = state_from_output(&powershell(if repair { "repair" } else { "enable" })?)?;
+    ensure!(state == State::Active, "Windows báo gói menu vẫn cần sửa");
+    windows::notify_menu();
+    Ok(state)
 }
 
 pub fn update_registered() -> Result<()> {
-    if enabled()? {
-        enable()?;
+    let state = status()?;
+    if state == State::Off {
+        return Ok(());
+    }
+    // The old sparse identity may be broken. Drop it even before the new certificate is trusted.
+    let result = (|| -> Result<State> {
+        if state == State::Old {
+            powershell("prune")?;
+        }
+        enable(state == State::NeedsRepair)
+    })();
+    if let Err(error) = result {
+        windows::set_menu(true).context("Không bật được menu chuột phải dự phòng")?;
+        return Err(error);
     }
     Ok(())
 }
 
-pub fn remove() -> Result<()> {
-    if enabled()? {
-        powershell(
-            "foreach ($entry in $package) { Remove-AppxPackage -Package $entry.PackageFullName -ErrorAction Stop }",
-        )?;
-        ensure!(!enabled()?, "Windows vẫn còn giữ đăng ký menu chính");
-        crate::windows::notify_menu();
+pub fn remove() -> Result<State> {
+    if !supported() {
+        return Ok(State::Off);
     }
-    Ok(())
+    let state = state_from_output(&powershell("remove")?)?;
+    ensure!(
+        state == State::Off,
+        "Windows vẫn còn giữ đăng ký menu chính"
+    );
+    windows::notify_menu();
+    Ok(state)
 }
 
 pub fn show_certificate(owner: HWND) -> Result<()> {

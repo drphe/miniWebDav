@@ -6,7 +6,7 @@ SetCompressor /SOLID lzma
 !include "LogicLib.nsh"
 
 !define APP "ExtraIconFolder"
-!define VERSION "0.4.1"
+!define VERSION "0.4.2"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ExtraIconFolder"
 !define MENU_KEY "Software\Classes\Directory\shell\ExtraIconFolder"
 !ifndef APP_EXE
@@ -33,7 +33,7 @@ RequestExecutionLevel user
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Vietnamese"
 
-VIProductVersion "0.4.1.0"
+VIProductVersion "0.4.2.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "Bộ cài ExtraIconFolder"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -77,12 +77,10 @@ Section "ExtraIconFolder" Main
     ${EndIf}
 
     File /oname=ExtraIconFolder.exe "${APP_EXE}"
-    File /oname=ExtraIconFolderMenu.dll "..\target\x86_64-pc-windows-gnu\release\extra_icon_folder_menu.dll"
     File "..\dist\ExtraIconFolder.Menu.msix"
     File "..\dist\ExtraIconFolder.Menu.cer"
     File "..\assets\NotoSans-license.txt"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
-    CreateShortcut "$SMPROGRAMS\ExtraIconFolder.lnk" "$INSTDIR\ExtraIconFolder.exe"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP}"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
@@ -104,8 +102,12 @@ Section "ExtraIconFolder" Main
     ExecWait '"$INSTDIR\ExtraIconFolder.exe" --update-modern-menu' $0
     ${If} ${Errors}
     ${OrIf} $0 != 0
-        MessageBox MB_OK|MB_ICONEXCLAMATION "Đã cài ứng dụng. Hãy bật lại menu chính trong tab Cài đặt nếu cần." /SD IDOK
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Đã cài ứng dụng. Nếu dùng menu chính, hãy mở Cài đặt → Chứng chỉ… để cài chứng chỉ mới rồi bật lại menu." /SD IDOK
+    ${Else}
+        Delete "$INSTDIR\ExtraIconFolderMenu.dll"
     ${EndIf}
+    Delete "$SMPROGRAMS\ExtraIconFolder.lnk"
+    CreateShortcut "$SMPROGRAMS\ExtraIconFolder.lnk" "$INSTDIR\ExtraIconFolder.exe"
 SectionEnd
 
 Section "Uninstall"

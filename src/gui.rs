@@ -83,6 +83,7 @@ const STICKER: u16 = 120;
 const SAVE_DESIGN: u16 = 121;
 const MODERN_MENU: u16 = 122;
 const CERTIFICATE: u16 = 123;
+const REPAIR_MENU: u16 = 124;
 const GRID: u16 = 130;
 const COLORS: u16 = GRID + PER_PAGE as u16;
 const THEME_FIRST: u16 = COLORS + library::PALETTE.len() as u16;
@@ -140,13 +141,21 @@ impl Action {
     }
 }
 
+#[derive(Clone, Copy)]
+enum MenuAction {
+    Check,
+    Enable,
+    Repair,
+    Remove,
+}
+
 enum Message {
     Library(u64, Vec<Group>, Option<String>),
     Grid(u64, Vec<Option<Vec<u8>>>),
     Preview(u64, Option<Vec<u8>>),
     Design(u64, Result<Arc<[u8]>>),
     Updated(Action, Result<()>),
-    ModernMenu(Option<bool>, Result<bool>),
+    ModernMenu(MenuAction, Option<modern::State>, Result<()>),
 }
 
 struct Icon(HICON);
@@ -310,7 +319,7 @@ struct Ui {
     settings: Settings,
     menu_on: bool,
     modern_supported: bool,
-    modern_on: Option<bool>,
+    modern_state: Option<modern::State>,
     modern_busy: bool,
     groups: Vec<Group>,
     group: usize,
@@ -361,7 +370,7 @@ impl Ui {
             settings,
             menu_on: windows::menu_enabled(),
             modern_supported: modern::supported(),
-            modern_on: None,
+            modern_state: None,
             modern_busy: false,
             groups: library::builtin(),
             group: 0,
@@ -497,6 +506,7 @@ impl Ui {
             (MENU, ""),
             (MODERN_MENU, "Bật menu chính"),
             (CERTIFICATE, "Chứng chỉ…"),
+            (REPAIR_MENU, "Sửa menu chính"),
             (RESCAN, "Quét lại"),
             (COVER, "Chọn ảnh…"),
             (REMOVE_COVER, "Bỏ ảnh"),
@@ -639,6 +649,7 @@ impl Ui {
             (RESCAN, settings_right - 74, 272, 74, 30),
             (MENU, settings_right - 144, 389, 144, 32),
             (CERTIFICATE, settings_right - 280, 526, 126, 32),
+            (REPAIR_MENU, settings_right - 426, 526, 136, 32),
             (MODERN_MENU, settings_right - 144, 526, 144, 32),
             (COVER, LIBRARY_INSET, 257, 110, 31),
             (REMOVE_COVER, LIBRARY_INSET + 118, 257, 72, 31),
@@ -764,6 +775,8 @@ impl Ui {
         ] {
             show(id, !workspace);
         }
+        show(REPAIR_MENU, !workspace && self.modern_registered());
+        enable(REPAIR_MENU, !self.modern_busy);
         for id in THEME_FIRST..LAST as u16 {
             show(id, !workspace);
         }
@@ -958,7 +971,13 @@ impl Ui {
         }
         self.update_menu();
     }
-    fn request_modern_menu(&mut self, enable: Option<bool>) {
+    fn modern_registered(&self) -> bool {
+        matches!(
+            self.modern_state,
+            Some(modern::State::Active | modern::State::Old | modern::State::NeedsRepair)
+        )
+    }
+    fn request_modern_menu(&mut self, action: MenuAction) {
         if !self.modern_supported || self.modern_busy {
             return;
         }
@@ -967,12 +986,18 @@ impl Ui {
         self.refresh();
         let sender = self.sender.clone();
         thread::spawn(move || {
-            let result = match enable {
-                Some(true) => modern::enable().map(|()| true),
-                Some(false) => modern::remove().map(|()| false),
-                None => modern::enabled(),
+            let result = match action {
+                MenuAction::Check => modern::status(),
+                MenuAction::Enable => modern::enable(false),
+                MenuAction::Repair => modern::enable(true),
+                MenuAction::Remove => modern::remove(),
             };
-            let _ = sender.send(Message::ModernMenu(enable, result));
+            let state = match &result {
+                Ok(state) => Some(*state),
+                Err(_) if matches!(action, MenuAction::Check) => None,
+                Err(_) => modern::status().ok(),
+            };
+            let _ = sender.send(Message::ModernMenu(action, state, result.map(|_| ())));
         });
     }
     fn command(&mut self, id: u16, notification: u16) {
@@ -1017,7 +1042,7 @@ impl Ui {
                 }
                 if self.tab == Tab::Settings {
                     self.update_menu();
-                    self.request_modern_menu(None);
+                    self.request_modern_menu(MenuAction::Check);
                 }
                 self.visibility();
                 self.refresh();
@@ -1052,7 +1077,12 @@ impl Ui {
             CHOOSE_ICON_PATH => self.setting_picker(),
             RESCAN => self.scan(true),
             MENU => self.toggle_menu(),
-            MODERN_MENU => self.request_modern_menu(Some(self.modern_on != Some(true))),
+            MODERN_MENU => self.request_modern_menu(if self.modern_registered() {
+                MenuAction::Remove
+            } else {
+                MenuAction::Enable
+            }),
+            REPAIR_MENU => self.request_modern_menu(MenuAction::Repair),
             CERTIFICATE => match modern::show_certificate(self.hwnd) {
                 Ok(()) => self.status(
                     "Chọn Máy tính cục bộ → Người đáng tin cậy (Trusted People).",
@@ -1199,36 +1229,32 @@ impl Ui {
                     self.visibility();
                     self.refresh();
                 }
-                Message::ModernMenu(requested, result) => {
+                Message::ModernMenu(action, state, result) => {
                     self.modern_busy = false;
+                    self.modern_state = state;
+                    windows::title(
+                        self.view(MODERN_MENU),
+                        if self.modern_registered() {
+                            "Gỡ menu chính"
+                        } else {
+                            "Bật menu chính"
+                        },
+                    );
                     match result {
-                        Ok(enabled) => {
-                            self.modern_on = Some(enabled);
-                            windows::title(
-                                self.view(MODERN_MENU),
-                                if enabled {
-                                    "Gỡ menu chính"
-                                } else {
-                                    "Bật menu chính"
-                                },
-                            );
-                            if requested.is_some() {
-                                self.status(
-                                    if enabled {
-                                        "Đã đăng ký menu Windows 11. Có thể cần mở lại Explorer."
-                                    } else {
-                                        "Đã gỡ menu chính của Windows 11."
-                                    },
-                                    NoticeTone::Success,
-                                );
+                        Ok(()) => match action {
+                            MenuAction::Check => {}
+                            MenuAction::Enable => self.status(
+                                "Đã bật menu Windows 11. Có thể cần khởi động lại Explorer.",
+                                NoticeTone::Success,
+                            ),
+                            MenuAction::Repair => {
+                                self.status("Đã cài lại gói menu Windows 11.", NoticeTone::Success)
                             }
-                        }
-                        Err(err) => {
-                            if requested.is_none() {
-                                self.modern_on = None;
+                            MenuAction::Remove => {
+                                self.status("Đã gỡ menu chính của Windows 11.", NoticeTone::Success)
                             }
-                            self.status(err.to_string(), NoticeTone::Error);
-                        }
+                        },
+                        Err(err) => self.status(err.to_string(), NoticeTone::Error),
                     }
                     self.visibility();
                     self.refresh();
@@ -1659,7 +1685,7 @@ impl Ui {
         self.label(
             dc,
             (SETTINGS_INSET, 481, SETTINGS_INNER_WIDTH, 22),
-            "Bật lần đầu cần tin cậy chứng chỉ ExtraIconFolder.",
+            "Bật lần đầu hoặc chuyển từ bản cũ cần tin cậy chứng chỉ ở Máy tính cục bộ.",
             self.fonts.small,
             p.muted,
         );
@@ -1667,17 +1693,21 @@ impl Ui {
             "Dùng trên Windows 11"
         } else if self.modern_busy {
             "Đang kiểm tra gói menu…"
-        } else if self.modern_on == Some(true) {
-            "Đã đăng ký menu chính"
         } else {
-            "Có thể bật trong Explorer"
+            match self.modern_state {
+                Some(modern::State::Active) => "Đã đăng ký menu chính",
+                Some(modern::State::Old) => "Đang có gói menu cũ",
+                Some(modern::State::NeedsRepair) => "Gói menu cần sửa",
+                Some(modern::State::Off) => "Có thể bật trong Explorer",
+                None => "Chưa đọc được trạng thái menu",
+            }
         };
         self.label(
             dc,
-            (SETTINGS_INSET, 526, SETTINGS_INNER_WIDTH - 290, 32),
+            (SETTINGS_INSET, 526, SETTINGS_INNER_WIDTH - 436, 32),
             status,
             self.fonts.normal,
-            if self.modern_on == Some(true) {
+            if self.modern_state == Some(modern::State::Active) {
                 p.accent
             } else {
                 p.muted
@@ -1881,9 +1911,10 @@ impl Ui {
             RESCAN => ("Quét lại", false, false),
             MENU if self.menu_on => ("Gỡ khỏi menu", false, false),
             MENU => ("Thêm vào menu", true, false),
-            MODERN_MENU if self.modern_on == Some(true) => ("Gỡ menu chính", false, false),
+            MODERN_MENU if self.modern_registered() => ("Gỡ menu chính", false, false),
             MODERN_MENU => ("Bật menu chính", true, false),
             CERTIFICATE => ("Chứng chỉ…", false, false),
+            REPAIR_MENU => ("Sửa menu chính", false, false),
             id if (THEME_FIRST..ACCENT_FIRST).contains(&id) => {
                 let (theme, label) = Theme::OPTIONS[usize::from(id - THEME_FIRST)];
                 (label, false, self.settings.theme == theme)

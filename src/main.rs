@@ -32,7 +32,7 @@ fn main() {
     }
     let maintenance = match command {
         Some("--update-modern-menu") => Some(modern::update_registered()),
-        Some("--remove-modern-menu") => Some(modern::remove()),
+        Some("--remove-modern-menu") => Some(modern::remove().map(|_| ())),
         _ => None,
     };
     if let Some(result) = maintenance {

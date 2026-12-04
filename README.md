@@ -15,13 +15,13 @@ Menu **Thay đổi Icon Thư mục** có ba lệnh mở ứng dụng, khôi ph�
 
 ### Bật menu chính của Windows 11
 
-ExtraIconFolder dùng `IExplorerCommand` và một gói định danh MSIX theo cách Microsoft hỗ trợ. Gói ký bằng chứng chỉ tự ký của ExtraIconFolder. Windows cần tin cậy chứng chỉ này trước khi bạn bật menu chính lần đầu.
+ExtraIconFolder dùng `IExplorerCommand` trong một gói MSIX riêng cho menu. Lối tắt trong Start mở ứng dụng Win32 trực tiếp. Nếu Windows hiện thông báo **Repair** ở bản 0.4.1 trở về trước, chạy bộ cài mới để thay lối tắt và gỡ đăng ký gói menu cũ. Nếu menu chính chưa bật lại được, bộ cài sẽ thử bật menu chuột phải kiểu cũ.
 
 1. Cài ExtraIconFolder từ bộ cài trong repo này. Vào **Cài đặt → Menu chính của Windows 11 → Chứng chỉ…**.
-2. Kiểm tra chứng chỉ có chủ thể **CN=ExtraIconFolder** và SHA-256 `397f89451c327ca642e06e31a1191dd58df2307e647d193ae376a98c99a4eeb7`. Chọn **Cài đặt chứng chỉ → Máy tính cục bộ → Người đáng tin cậy (Trusted People)**. Windows yêu cầu quyền quản trị để thêm vào kho này. Tệp chứng chỉ công khai cũng có trong [thư mục dist](./dist/ExtraIconFolder.Menu.cer).
-3. Trở lại ExtraIconFolder và bấm **Bật menu chính**. Nhấp chuột phải vào một thư mục trong Explorer. Nếu Explorer chưa cập nhật menu, khởi động lại Windows Explorer từ Trình quản lý tác vụ hoặc đăng xuất rồi đăng nhập. Có thể tắt menu kiểu cũ riêng trong Cài đặt.
+2. Kiểm tra chứng chỉ **CN=ExtraIconFolder** có SHA-256 `d825f9c29390e8f4f131d790ee985817d40e61ce889ef56fe2084a98e6dda900`. Chứng chỉ mới có hạn đến ngày **04/12/2076** và cần được tin cậy một lần, kể cả khi bạn đã thêm chứng chỉ của bản cũ. Chọn **Cài đặt chứng chỉ → Máy tính cục bộ → Trusted People**. Windows yêu cầu quyền quản trị để thêm vào kho này. [Chứng chỉ công khai](./dist/ExtraIconFolder.Menu.cer)
+3. Trở lại ExtraIconFolder và bấm **Bật menu chính**. Nếu gói đã đăng ký và Windows báo cần sửa, dùng **Sửa menu chính** để cài lại gói. Nếu Explorer chưa cập nhật menu, khởi động lại Windows Explorer từ Trình quản lý tác vụ hoặc đăng xuất rồi đăng nhập.
 
-Tham khảo tài liệu Microsoft về [menu chính của Explorer](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer) và [đăng ký gói định danh cho ứng dụng Win32](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/grant-identity-to-nonpackaged-apps).
+Lỗi đăng ký gói được ghi trong `%LOCALAPPDATA%\ExtraIconFolder\menu-error.log`. Nếu lối tắt đã ghim trước đây vẫn báo **Repair**, mở ExtraIconFolder từ mục mới trong Start và ghim lại. [Tài liệu Microsoft về menu chính của Explorer](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer)
 
 ### Khôi phục và làm mới
 
@@ -43,9 +43,9 @@ cargo build --locked --workspace --release --target x86_64-pc-windows-gnu
 makensis installer/ExtraIconFolder.nsi
 ```
 
-Bộ cài nằm ở `dist/ExtraIconFolder.exe` và chứa DLL menu, MSIX đã ký và chứng chỉ công khai trong `dist`. Chạy `cargo test --locked --workspace --release` trên Windows để kiểm tra menu COM, ghép icon và cập nhật, ẩn, khôi phục `desktop.ini`.
+Bộ cài nằm ở `dist/ExtraIconFolder.exe` và chứa MSIX đã ký cùng chứng chỉ công khai trong `dist`. Chạy `cargo test --locked --workspace --release` trên Windows để kiểm tra menu COM, ghép icon và cập nhật, ẩn, khôi phục `desktop.ini`.
 
-Khi thay đổi định danh hoặc manifest, đóng gói lại `installer/modern` bằng `MakeAppx pack /nv` với Windows SDK, rồi dùng `SignTool sign /fd SHA256` và chứng chỉ ký mã có chủ thể khớp `Identity/@Publisher`. Đặt MSIX đã ký và tệp CER công khai vào `dist` trước khi chạy NSIS. Khóa riêng dùng để ký được giữ ngoài repo.
+Để đóng gói bản MSIX mới, sao chép `installer/modern` vào thư mục tạm. Thêm `ExtraIconFolderMenuHost.exe` và sao chép `extra_icon_folder_menu.dll` với tên `ExtraIconFolderMenu.dll` vào cùng thư mục với `AppxManifest.xml`. Chạy `MakeAppx pack` với thư mục tạm, rồi ký bằng `SignTool sign /fd SHA256` và chứng chỉ ký mã có chủ thể khớp `Identity/@Publisher`. Đặt MSIX đã ký và tệp CER công khai vào `dist` trước khi chạy NSIS. Khóa ký riêng được giữ ngoài repo.
 
 ## Tham khảo
 

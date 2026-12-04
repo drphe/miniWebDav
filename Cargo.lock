@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "extra-icon-folder"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "extra-icon-folder-menu"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "windows",
  "windows-core",

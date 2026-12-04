@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="ExtraIconFolder" version="0.4.1.0" processorArchitecture="amd64"/>
-  <msix xmlns="urn:schemas-microsoft-com:msix.v1"
-        publisher="CN=ExtraIconFolder" packageName="drphe.ExtraIconFolder.Menu"
-        applicationId="ExtraIconFolder"/>
+  <assemblyIdentity type="win32" name="ExtraIconFolder" version="0.4.2.0" processorArchitecture="amd64"/>
   <description>ExtraIconFolder</description>
   <dependency>
     <dependentAssembly>

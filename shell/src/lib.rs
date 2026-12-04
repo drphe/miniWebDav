@@ -1,10 +1,11 @@
 #![cfg(windows)]
 
+mod installed;
+
 use std::{
     cell::Cell,
     ffi::{OsStr, OsString, c_void},
     os::windows::ffi::{OsStrExt, OsStringExt},
-    path::PathBuf,
     process::Command,
     ptr,
     sync::atomic::{AtomicU32, Ordering},
@@ -13,28 +14,19 @@ use windows::{
     Win32::{
         Foundation::{
             CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_FAIL, E_INVALIDARG, E_NOTIMPL,
-            E_OUTOFMEMORY, E_POINTER, HMODULE, S_FALSE, S_OK,
+            E_OUTOFMEMORY, E_POINTER, S_FALSE, S_OK,
         },
-        System::{
-            Com::{CoTaskMemAlloc, CoTaskMemFree, IBindCtx, IClassFactory, IClassFactory_Impl},
-            LibraryLoader::{
-                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
-                GetModuleHandleExW,
-            },
-        },
+        System::Com::{CoTaskMemAlloc, CoTaskMemFree, IBindCtx, IClassFactory, IClassFactory_Impl},
         UI::Shell::{
             ECF_DEFAULT, ECF_HASSUBCOMMANDS, ECS_ENABLED, ECS_HIDDEN, IEnumExplorerCommand,
             IEnumExplorerCommand_Impl, IExplorerCommand, IExplorerCommand_Impl, IShellItemArray,
             SIGDN_FILESYSPATH,
         },
     },
-    core::{
-        BOOL, Error, GUID, HRESULT, IUnknown, Interface, PCWSTR, PWSTR, Ref, Result, implement,
-    },
+    core::{BOOL, Error, GUID, HRESULT, IUnknown, Interface, PWSTR, Ref, Result, implement},
 };
 
-const CLSID: GUID = GUID::from_u128(0xcae1c974_42d6_4370_bc02_86a0bd0ec9bd);
+const CLSID: GUID = GUID::from_u128(0xfceb8f38_00f7_4481_bb63_9f172738175d);
 static OBJECTS: AtomicU32 = AtomicU32::new(0);
 static SERVER_LOCKS: AtomicU32 = AtomicU32::new(0);
 
@@ -108,38 +100,15 @@ fn shell_string(text: &OsStr) -> Result<PWSTR> {
     Ok(PWSTR(buffer))
 }
 
-fn executable() -> Result<PathBuf> {
-    let mut module = HMODULE::default();
-    // FROM_ADDRESS interprets the pointer as an address in this DLL, not as text.
-    let address = PCWSTR(DllGetClassObject as *const () as *const u16);
-    unsafe {
-        GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            address,
-            &mut module,
-        )?;
-    }
-    let mut path = vec![0; 32768];
-    let count = unsafe { GetModuleFileNameW(Some(module), &mut path) } as usize;
-    if count == 0 || count >= path.len() {
-        return Err(Error::from_thread());
-    }
-    let mut executable = PathBuf::from(OsString::from_wide(&path[..count]));
-    executable.set_file_name("ExtraIconFolder.exe");
-    Ok(executable)
-}
-
 #[implement(IExplorerCommand)]
 struct ShellCommand {
     action: Action,
-    app: PathBuf,
     _lifetime: Lifetime,
 }
 impl ShellCommand {
-    fn create(action: Action, app: PathBuf) -> IExplorerCommand {
+    fn create(action: Action) -> IExplorerCommand {
         Self {
             action,
-            app,
             _lifetime: Lifetime::new(),
         }
         .into()
@@ -153,7 +122,7 @@ impl IExplorerCommand_Impl for ShellCommand_Impl {
 
     fn GetIcon(&self, _: Ref<IShellItemArray>) -> Result<PWSTR> {
         let mut icon = OsString::from("\"");
-        icon.push(&self.app);
+        icon.push(installed::executable()?.as_os_str());
         icon.push("\"");
         icon.push(self.action.resource());
         shell_string(&icon)
@@ -194,7 +163,7 @@ impl IExplorerCommand_Impl for ShellCommand_Impl {
             CoTaskMemFree(Some(path.0.cast()));
         }
 
-        let mut process = Command::new(&self.app);
+        let mut process = Command::new(installed::executable()?);
         process.arg("--folder").arg(target);
         if let Some(action) = self.action.argument() {
             process.arg(action);
@@ -215,21 +184,19 @@ impl IExplorerCommand_Impl for ShellCommand_Impl {
         if !matches!(self.action, Action::Menu) {
             return Err(Error::from_hresult(E_NOTIMPL));
         }
-        Ok(CommandList::create(0, self.app.clone()))
+        Ok(CommandList::create(0))
     }
 }
 
 #[implement(IEnumExplorerCommand)]
 struct CommandList {
     next: Cell<usize>,
-    app: PathBuf,
     _lifetime: Lifetime,
 }
 impl CommandList {
-    fn create(next: usize, app: PathBuf) -> IEnumExplorerCommand {
+    fn create(next: usize) -> IEnumExplorerCommand {
         Self {
             next: Cell::new(next),
-            app,
             _lifetime: Lifetime::new(),
         }
         .into()
@@ -255,9 +222,7 @@ impl IEnumExplorerCommand_Impl for CommandList_Impl {
             .enumerate()
         {
             unsafe {
-                output
-                    .add(index)
-                    .write(Some(ShellCommand::create(action, self.app.clone())));
+                output.add(index).write(Some(ShellCommand::create(action)));
             }
         }
         if !fetched.is_null() {
@@ -290,7 +255,7 @@ impl IEnumExplorerCommand_Impl for CommandList_Impl {
     }
 
     fn Clone(&self) -> Result<IEnumExplorerCommand> {
-        Ok(CommandList::create(self.next.get(), self.app.clone()))
+        Ok(CommandList::create(self.next.get()))
     }
 }
 
@@ -314,7 +279,7 @@ impl IClassFactory_Impl for Factory_Impl {
         if outer.as_ref().is_some() {
             return Err(Error::from_hresult(CLASS_E_NOAGGREGATION));
         }
-        let command = ShellCommand::create(Action::Menu, executable()?);
+        let command = ShellCommand::create(Action::Menu);
         unsafe { command.query(iid, output) }.ok()
     }
 
