@@ -1,0 +1,107 @@
+Target amd64-unicode
+Unicode true
+SetCompressor /SOLID lzma
+
+!include "MUI2.nsh"
+!include "LogicLib.nsh"
+
+!define APP "ExtraIconFolder"
+!define VERSION "0.1.0"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ExtraIconFolder"
+!define MENU_KEY "Software\Classes\Directory\shell\ExtraIconFolder"
+!ifndef APP_EXE
+    !define APP_EXE "..\target\x86_64-pc-windows-gnu\release\ExtraIconFolder.exe"
+!endif
+
+Name "${APP}"
+OutFile "..\dist\ExtraIconFolder.exe"
+InstallDir "$LOCALAPPDATA\Programs\ExtraIconFolder"
+InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
+RequestExecutionLevel user
+
+!define MUI_ICON "..\assets\app.ico"
+!define MUI_UNICON "..\assets\app.ico"
+!define MUI_WELCOMEPAGE_TITLE "Cài đặt ExtraIconFolder"
+!define MUI_WELCOMEPAGE_TEXT "Thay đổi biểu tượng thư mục Windows từ menu chuột phải hoặc chọn icon trong ExtraIconFolder.$\r$\n$\r$\nỨng dụng được cài cho tài khoản hiện tại."
+!define MUI_FINISHPAGE_RUN "$INSTDIR\ExtraIconFolder.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Mở ExtraIconFolder"
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "Vietnamese"
+
+VIProductVersion "0.1.0.0"
+VIAddVersionKey "ProductName" "${APP}"
+VIAddVersionKey "FileDescription" "Bộ cài ExtraIconFolder"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+
+!macro CheckClosed
+    FindWindow $0 "ExtraIconFolder.Window" ""
+    ${If} $0 != 0
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Hãy đóng ExtraIconFolder trước khi tiếp tục." /SD IDOK
+        SetErrorLevel 2
+        Abort
+    ${EndIf}
+!macroend
+
+Function .onInit
+    SetShellVarContext current
+    SetRegView 64
+    !insertmacro CheckClosed
+FunctionEnd
+
+Function un.onInit
+    SetShellVarContext current
+    SetRegView 64
+    !insertmacro CheckClosed
+FunctionEnd
+
+Section "ExtraIconFolder" Main
+    SetOutPath "$INSTDIR"
+
+    ; Install the Explorer menu by default. On upgrade, respect a previous choice to turn it off.
+    ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+    StrCpy $1 1
+    ${If} $0 != ""
+        ReadRegStr $0 HKCU "${MENU_KEY}\command" ""
+        ${If} $0 == ""
+            StrCpy $1 0
+        ${EndIf}
+    ${EndIf}
+
+    File /oname=ExtraIconFolder.exe "${APP_EXE}"
+    WriteUninstaller "$INSTDIR\Uninstall.exe"
+    CreateShortcut "$SMPROGRAMS\ExtraIconFolder.lnk" "$INSTDIR\ExtraIconFolder.exe"
+    WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP}"
+    WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+    WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
+    WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\ExtraIconFolder.exe,0"
+    WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+    WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
+    WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
+    WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+
+    ${If} $1 == 1
+        ClearErrors
+        ExecWait '"$INSTDIR\ExtraIconFolder.exe" --register-menu' $0
+        ${If} ${Errors}
+        ${OrIf} $0 != 0
+            MessageBox MB_OK|MB_ICONEXCLAMATION "Đã cài ứng dụng. Bạn có thể bật menu chuột phải trong tab Cài đặt." /SD IDOK
+        ${EndIf}
+    ${EndIf}
+SectionEnd
+
+Section "Uninstall"
+    IfFileExists "$INSTDIR\ExtraIconFolder.exe" 0 +2
+        ExecWait '"$INSTDIR\ExtraIconFolder.exe" --unregister-menu'
+    DeleteRegKey HKCU "${MENU_KEY}"
+    DeleteRegKey HKCU "${UNINSTALL_KEY}"
+    Delete "$SMPROGRAMS\ExtraIconFolder.lnk"
+    Delete "$INSTDIR\ExtraIconFolder.exe"
+    Delete "$INSTDIR\Uninstall.exe"
+    RMDir "$INSTDIR"
+SectionEnd
