@@ -14,15 +14,16 @@ use windows_sys::Win32::{
     },
     UI::{
         Shell::{
-            SHCNE_ASSOCCHANGED, SHCNE_ATTRIBUTES, SHCNE_UPDATEITEM, SHCNF_FLUSHNOWAIT,
-            SHCNF_IDLIST, SHCNF_PATHW, SHChangeNotify,
+            SHCNE_ASSOCCHANGED, SHCNE_ATTRIBUTES, SHCNE_UPDATEDIR, SHCNE_UPDATEITEM,
+            SHCNF_FLUSHNOWAIT, SHCNF_IDLIST, SHCNF_PATHW, SHChangeNotify,
         },
         WindowsAndMessaging::SetWindowTextW,
     },
 };
 
 const MENU: &str = r"Software\Classes\Directory\shell\ExtraIconFolder";
-const MENU_COMMAND: &str = r"Software\Classes\Directory\shell\ExtraIconFolder\command";
+const LEGACY_COMMAND: &str = r"Software\Classes\Directory\shell\ExtraIconFolder\command";
+const OPEN_COMMAND: &str = r"Software\Classes\Directory\shell\ExtraIconFolder\shell\01Open\command";
 
 pub fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
     value.as_ref().encode_wide().chain(Some(0)).collect()
@@ -48,14 +49,32 @@ pub fn folder_picker(
     heading: &str,
     current: Option<&Path>,
 ) -> Result<Option<PathBuf>> {
+    path_picker(owner, heading, current, true)
+}
+
+pub fn cover_picker(owner: HWND, current: Option<&Path>) -> Result<Option<PathBuf>> {
+    path_picker(
+        owner,
+        "Chọn ảnh bìa (.png hoặc .jpg)",
+        current.and_then(Path::parent),
+        false,
+    )
+}
+
+fn path_picker(
+    owner: HWND,
+    heading: &str,
+    current: Option<&Path>,
+    folders: bool,
+) -> Result<Option<PathBuf>> {
     use winapi::{
         Interface,
         shared::wtypesbase::CLSCTX_INPROC_SERVER,
         um::{
             combaseapi::{CoCreateInstance, CoTaskMemFree},
             shobjidl::{
-                FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
-                IFileOpenDialog,
+                FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST,
+                FOS_PICKFOLDERS, IFileOpenDialog,
             },
             shobjidl_core::{
                 CLSID_FileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
@@ -78,7 +97,11 @@ pub fn folder_picker(
 
     let mut dialog = ComPtr::<IFileOpenDialog>(null_mut());
     let heading = wide(heading);
-    let accept = wide("Chọn thư mục");
+    let accept = wide(if folders {
+        "Chọn thư mục"
+    } else {
+        "Chọn ảnh"
+    });
     unsafe {
         let result = CoCreateInstance(
             &CLSID_FileOpenDialog,
@@ -93,12 +116,14 @@ pub fn folder_picker(
         );
         let dialog = &*dialog.0;
         let mut options = 0;
-        if dialog.GetOptions(&mut options) >= 0 {
-            options &= !winapi::um::shobjidl::FOS_FILEMUSTEXIST;
+        dialog.GetOptions(&mut options);
+        if folders {
+            options = (options & !FOS_FILEMUSTEXIST) | FOS_PICKFOLDERS;
+        } else {
+            options |= FOS_FILEMUSTEXIST;
         }
-        let result = dialog.SetOptions(
-            options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR,
-        );
+        let result =
+            dialog.SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
         ensure!(
             result >= 0,
             "Không mở được chế độ chọn thư mục (0x{result:08X})"
@@ -146,14 +171,23 @@ pub fn folder_picker(
 }
 
 pub fn notify_folder(path: &Path) {
-    let path = wide(display(path));
+    let shell_path = wide(display(path));
     unsafe {
         SHChangeNotify(
             (SHCNE_UPDATEITEM | SHCNE_ATTRIBUTES) as i32,
             SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
-            path.as_ptr().cast(),
+            shell_path.as_ptr().cast(),
             null(),
         );
+        if let Some(parent) = path.parent() {
+            let parent = wide(display(parent));
+            SHChangeNotify(
+                SHCNE_UPDATEDIR as i32,
+                SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+                parent.as_ptr().cast(),
+                null(),
+            );
+        }
     }
 }
 
@@ -183,40 +217,63 @@ fn reg_string(key: &str, name: Option<&str>, value: impl AsRef<OsStr>) -> io::Re
 }
 
 pub fn menu_enabled() -> bool {
-    let mut size = 0_u32;
-    unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            wide(MENU_COMMAND).as_ptr(),
-            null(),
-            RRF_RT_REG_SZ,
-            null_mut(),
-            null_mut(),
-            &mut size,
-        ) == ERROR_SUCCESS
-            && size > 2
+    [OPEN_COMMAND, LEGACY_COMMAND].into_iter().any(|key| {
+        let mut size = 0;
+        unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                wide(key).as_ptr(),
+                null(),
+                RRF_RT_REG_SZ,
+                null_mut(),
+                null_mut(),
+                &mut size,
+            ) == ERROR_SUCCESS
+                && size > 2
+        }
+    })
+}
+
+fn delete_key(path: &str) -> io::Result<()> {
+    let code = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(path).as_ptr()) };
+    if matches!(code, ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) {
+        Ok(())
+    } else {
+        check_registry(code)
     }
 }
 
 pub fn set_menu(enabled: bool) -> Result<()> {
     if enabled {
         let exe = std::env::current_exe().context("Không xác định được chương trình")?;
-        let exe = exe.as_os_str();
-        let mut command = OsString::from("\"");
-        command.push(exe);
-        command.push("\" --folder \"%1\"");
-        let mut icon = OsString::from("\"");
-        icon.push(exe);
-        icon.push("\",0");
+        let mut quoted = OsString::from("\"");
+        quoted.push(exe);
+        quoted.push("\"");
+        let icon = |resource: &str| {
+            let mut value = quoted.clone();
+            value.push(resource);
+            value
+        };
         reg_string(MENU, Some("MUIVerb"), "Thay đổi Icon Thư mục")?;
-        reg_string(MENU, Some("Icon"), icon)?;
+        reg_string(MENU, Some("Icon"), icon(",-101"))?;
         reg_string(MENU, Some("MultiSelectModel"), "Single")?;
-        reg_string(MENU_COMMAND, None, command)?;
-    } else {
-        let result = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(MENU).as_ptr()) };
-        if !matches!(result, ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) {
-            check_registry(result)?;
+        for (id, label, action, resource) in [
+            ("01Open", "Mở trình đổi icon", "", ",-101"),
+            ("02Restore", "Khôi phục icon gốc", " --restore", ",-102"),
+            ("03Refresh", "Làm mới icon", " --refresh", ",-103"),
+        ] {
+            let key = format!(r"{MENU}\shell\{id}");
+            let mut command = quoted.clone();
+            command.push(" --folder \"%1\"");
+            command.push(action);
+            reg_string(&key, Some("MUIVerb"), label)?;
+            reg_string(&key, Some("Icon"), icon(resource))?;
+            reg_string(&format!(r"{key}\command"), None, command)?;
         }
+        reg_string(MENU, Some("SubCommands"), "")?;
+        delete_key(LEGACY_COMMAND)?;
+    } else {
+        delete_key(MENU)?;
     }
     unsafe {
         SHChangeNotify(

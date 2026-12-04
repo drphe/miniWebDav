@@ -30,8 +30,17 @@ fn main() {
         Some("--folder") => args.next().map(PathBuf::from),
         _ => None,
     };
-    if let Err(error) = gui::run(target) {
-        let text = windows::wide(format!("Không mở được ExtraIconFolder.\n\n{error:#}"));
+    let action = args.next();
+    let action = action.as_deref().and_then(|argument| argument.to_str());
+    let result = match (target, action) {
+        (Some(path), Some("--restore")) => folder::restore(&path),
+        (Some(path), Some("--refresh")) => folder::refresh(&path),
+        (path, _) => gui::run(path),
+    };
+    if let Err(error) = result {
+        let text = windows::wide(format!(
+            "ExtraIconFolder không hoàn tất được thao tác.\n\n{error:#}"
+        ));
         unsafe {
             MessageBoxW(
                 null_mut(),

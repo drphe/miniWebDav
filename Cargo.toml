@@ -1,6 +1,6 @@
 [package]
 name = "extra-icon-folder"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [[bin]]
@@ -14,6 +14,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
+unicode-normalization = "0.1"
 winapi = { version = "0.3.9", features = ["combaseapi", "shobjidl", "shobjidl_core"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",

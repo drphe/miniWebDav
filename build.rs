@@ -3,6 +3,8 @@ fn main() {
         for file in [
             "assets/ExtraIconFolder.rc",
             "assets/app.ico",
+            "assets/restore.ico",
+            "assets/refresh.ico",
             "assets/app.manifest",
         ] {
             println!("cargo:rerun-if-changed={file}");

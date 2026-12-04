@@ -34,6 +34,8 @@ struct Backup {
     had_profile: bool,
     profile_visibility: u32,
     folder_flags: u32,
+    #[serde(default)]
+    reset_default: bool,
 }
 
 impl Profile {
@@ -241,12 +243,25 @@ fn write_profile(
 }
 
 fn write_backup(path: &Path, state: &Backup) -> Result<()> {
-    let mut temp = tempfile::NamedTempFile::new_in(path.parent().context("Thư mục không hợp lệ")?)?;
-    serde_json::to_writer(&mut temp, state)?;
-    temp.as_file().sync_all()?;
-    basic_attributes(temp.path(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)?;
-    temp.persist_noclobber(path)?;
-    Ok(())
+    let old_flags = existing(path)?.map(|meta| meta.file_attributes());
+    write_profile(
+        path,
+        &serde_json::to_vec(state)?,
+        old_flags,
+        FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM,
+    )
+}
+
+fn snapshot(profile: &Profile, ini_flags: Option<u32>, folder_flags: u32) -> Backup {
+    Backup {
+        version: 1,
+        original_icon: profile.icon_settings(),
+        had_profile: ini_flags.is_some(),
+        profile_visibility: ini_flags.unwrap_or(0)
+            & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM),
+        folder_flags: folder_flags & FOLDER_CUSTOMIZATION,
+        reset_default: false,
+    }
 }
 
 fn load_backup(path: &Path) -> Result<Option<Backup>> {
@@ -308,14 +323,7 @@ pub fn apply(folder: &Path, bytes: &[u8]) -> Result<()> {
     };
     let previous = load_backup(&backup_path)?;
     let old_icon = previous.as_ref().and_then(|_| profile.managed_icon());
-    let backup = Backup {
-        version: 1,
-        original_icon: profile.icon_settings(),
-        had_profile: original_flags.is_some(),
-        profile_visibility: original_flags.unwrap_or(0)
-            & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM),
-        folder_flags: flags & FOLDER_CUSTOMIZATION,
-    };
+    let backup = snapshot(&profile, original_flags, flags);
 
     let mut icon = tempfile::Builder::new()
         .prefix(ICON_PREFIX)
@@ -372,6 +380,69 @@ pub fn apply(folder: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+pub fn reset_default(folder: &Path) -> Result<()> {
+    let folder = folder
+        .canonicalize()
+        .context("Không mở được thư mục đã chọn")?;
+    let _guard = lock(&folder)?;
+    let ini = folder.join(PROFILE);
+    let Some(meta) = existing(&ini)? else {
+        return refresh(&folder);
+    };
+    let mut profile = Profile::read(&ini)?;
+    if profile.icon_settings().is_empty() {
+        return refresh(&folder);
+    }
+
+    let path = folder.join(BACKUP);
+    let previous = load_backup(&path)?;
+    let managed = profile.managed_icon();
+    let flags = meta.file_attributes();
+    let mut backup = if managed.is_some() {
+        previous.unwrap_or(snapshot(
+            &profile,
+            Some(flags),
+            fs::metadata(&folder)?.file_attributes(),
+        ))
+    } else {
+        snapshot(
+            &profile,
+            Some(flags),
+            fs::metadata(&folder)?.file_attributes(),
+        )
+    };
+    let before = existing(&path)?
+        .map(|_| limited_file(&path, INI_LIMIT))
+        .transpose()?;
+    backup.reset_default = true;
+    write_backup(&path, &backup)?;
+    profile.replace_icon(&[]);
+    if let Err(error) = write_profile(&ini, &profile.encode(), Some(flags), flags) {
+        if let Some(before) = before {
+            let backup_flags = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
+            let _ = write_profile(&path, &before, Some(backup_flags), backup_flags);
+        } else {
+            let _ = cleanup(&path);
+        }
+        return Err(error).context("Không đặt lại được desktop.ini");
+    }
+    if before.is_some() {
+        if let Some(name) = managed {
+            let _ = cleanup(&folder.join(name));
+        }
+    }
+    refresh(&folder)
+}
+
+pub fn refresh(folder: &Path) -> Result<()> {
+    let folder = folder
+        .canonicalize()
+        .context("Không mở được thư mục đã chọn")?;
+    ensure!(folder.is_dir(), "Đường dẫn không phải thư mục");
+    notify_folder(&folder);
+    Ok(())
+}
+
 pub fn restore(folder: &Path) -> Result<()> {
     let folder = folder
         .canonicalize()
@@ -382,9 +453,11 @@ pub fn restore(folder: &Path) -> Result<()> {
     let ini = folder.join(PROFILE);
     let ini_meta = existing(&ini)?.context("desktop.ini đã bị thay đổi bên ngoài ứng dụng")?;
     let mut profile = Profile::read(&ini)?;
-    let managed = profile
-        .managed_icon()
-        .context("Icon thư mục đã bị thay đổi bên ngoài ứng dụng")?;
+    let managed = profile.managed_icon();
+    ensure!(
+        managed.is_some() || original.reset_default && profile.icon_settings().is_empty(),
+        "Icon thư mục đã bị thay đổi bên ngoài ứng dụng"
+    );
     let folder_flags = fs::metadata(&folder)?.file_attributes();
     let restore_flags =
         (folder_flags & !FOLDER_CUSTOMIZATION) | (original.folder_flags & FOLDER_CUSTOMIZATION);
@@ -404,7 +477,9 @@ pub fn restore(folder: &Path) -> Result<()> {
         return Err(error).context("Không khôi phục được desktop.ini");
     }
     notify_folder(&folder);
-    let _ = cleanup(&folder.join(managed));
+    if let Some(managed) = managed {
+        let _ = cleanup(&folder.join(managed));
+    }
     cleanup(&backup_path).context("Đã khôi phục icon nhưng chưa xoá được bản lưu")?;
     Ok(())
 }
@@ -412,6 +487,41 @@ pub fn restore(folder: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_preserves_external_icon_for_later_restore() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let ini = dir.path().join(PROFILE);
+        fs::write(
+            &ini,
+            b"[.ShellClassInfo]\r\nIconResource=Other.ico,-3\r\nInfoTip=Keep me\r\n",
+        )?;
+        reset_default(dir.path())?;
+        let reset = Profile::read(&ini)?;
+        assert!(reset.icon_settings().is_empty());
+        assert!(reset.lines.contains(&"InfoTip=Keep me".to_owned()));
+        restore(dir.path())?;
+        assert_eq!(
+            Profile::read(&ini)?.icon_settings(),
+            ["IconResource=Other.ico,-3"]
+        );
+        assert!(!can_restore(dir.path()));
+        Ok(())
+    }
+
+    #[test]
+    fn restore_works_after_apply_then_default() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let ico = include_bytes!("../assets/icons/Hồng.ico");
+        apply(dir.path(), ico)?;
+        reset_default(dir.path())?;
+        let ini = dir.path().join(PROFILE);
+        assert!(Profile::read(&ini)?.icon_settings().is_empty());
+        restore(dir.path())?;
+        assert!(!ini.exists());
+        assert!(!can_restore(dir.path()));
+        Ok(())
+    }
 
     #[test]
     fn preserves_other_desktop_ini_entries_and_original_icon() -> Result<()> {

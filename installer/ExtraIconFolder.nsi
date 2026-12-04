@@ -6,7 +6,7 @@ SetCompressor /SOLID lzma
 !include "LogicLib.nsh"
 
 !define APP "ExtraIconFolder"
-!define VERSION "0.1.0"
+!define VERSION "0.2.0"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ExtraIconFolder"
 !define MENU_KEY "Software\Classes\Directory\shell\ExtraIconFolder"
 !ifndef APP_EXE
@@ -33,7 +33,7 @@ RequestExecutionLevel user
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Vietnamese"
 
-VIProductVersion "0.1.0.0"
+VIProductVersion "0.2.0.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "Bộ cài ExtraIconFolder"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -67,7 +67,10 @@ Section "ExtraIconFolder" Main
     ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
     StrCpy $1 1
     ${If} $0 != ""
-        ReadRegStr $0 HKCU "${MENU_KEY}\command" ""
+        ReadRegStr $0 HKCU "${MENU_KEY}\shell\01Open\command" ""
+        ${If} $0 == ""
+            ReadRegStr $0 HKCU "${MENU_KEY}\command" ""
+        ${EndIf}
         ${If} $0 == ""
             StrCpy $1 0
         ${EndIf}

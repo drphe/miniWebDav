@@ -4,8 +4,9 @@ use image::{DynamicImage, ImageReader, Limits, RgbaImage, imageops};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
-    io::{Cursor, Read},
+    io::{Cursor, Read, Write},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
@@ -14,6 +15,7 @@ const MAX_BYTES: u64 = 32 * 1024 * 1024;
 pub enum Source {
     Builtin(&'static [u8]),
     File(PathBuf),
+    Generated(Arc<[u8]>),
 }
 
 #[derive(Clone)]
@@ -63,6 +65,77 @@ impl Settings {
     }
 }
 
+macro_rules! artwork {
+    ($name:literal) => {
+        include_bytes!(concat!("../assets/icons/", $name, ".ico"))
+    };
+}
+
+pub const DEFAULT_ICON: Source = Source::Builtin(artwork!("Hổ phách"));
+pub const PALETTE: [(&str, u32, &[u8]); 8] = [
+    ("Hổ phách", 0xf0b54e, artwork!("Hổ phách")),
+    ("Xanh ngọc", 0x41ab91, artwork!("Xanh ngọc")),
+    ("Xanh dương", 0x6299e2, artwork!("Xanh dương")),
+    ("Tím", 0xa482d6, artwork!("Tím")),
+    ("Hồng", 0xe590a7, artwork!("Hồng")),
+    ("Cam", 0xe68156, artwork!("Cam")),
+    ("Xám lam", 0x809eb6, artwork!("Xám lam")),
+    ("Xanh lá", 0x86b664, artwork!("Xanh lá")),
+];
+
+pub const STICKERS: [(&str, Option<&[u8]>); 10] = [
+    ("Không có", None),
+    (
+        "Hoàn tất",
+        Some(include_bytes!("../assets/stickers/check.png")),
+    ),
+    (
+        "Yêu thích",
+        Some(include_bytes!("../assets/stickers/star.png")),
+    ),
+    (
+        "Tải xuống",
+        Some(include_bytes!("../assets/stickers/arrow.png")),
+    ),
+    (
+        "Bảo mật",
+        Some(include_bytes!("../assets/stickers/lock.png")),
+    ),
+    (
+        "Ưu tiên",
+        Some(include_bytes!("../assets/stickers/flag.png")),
+    ),
+    (
+        "Mã nguồn",
+        Some(include_bytes!("../assets/stickers/code.png")),
+    ),
+    (
+        "Hình ảnh",
+        Some(include_bytes!("../assets/stickers/picture.png")),
+    ),
+    ("Sách", Some(include_bytes!("../assets/stickers/book.png"))),
+    (
+        "Âm nhạc",
+        Some(include_bytes!("../assets/stickers/music.png")),
+    ),
+];
+
+#[derive(Clone, Default)]
+pub struct Design {
+    pub color: usize,
+    pub cover: Option<PathBuf>,
+    pub sticker: usize,
+}
+
+pub fn search_key(text: &str) -> String {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    text.nfd()
+        .filter(|ch| !is_combining_mark(*ch))
+        .flat_map(char::to_lowercase)
+        .map(|ch| if ch == 'đ' { 'd' } else { ch })
+        .collect()
+}
+
 pub fn builtin() -> Vec<Group> {
     fn icon(name: &str, bytes: &'static [u8]) -> Item {
         Item {
@@ -70,44 +143,109 @@ pub fn builtin() -> Vec<Group> {
             source: Source::Builtin(bytes),
         }
     }
-    macro_rules! icon {
+    macro_rules! item {
         ($name:literal) => {
-            icon(
-                $name,
-                include_bytes!(concat!("../assets/icons/", $name, ".ico")),
-            )
+            icon($name, artwork!($name))
         };
     }
-    let colors = vec![
-        icon!("Xanh dương"),
-        icon!("Xanh ngọc"),
-        icon!("Tím"),
-        icon!("Hồng"),
-        icon!("Cam"),
-        icon!("Vàng"),
+    let colors = PALETTE
+        .iter()
+        .map(|&(name, _, bytes)| icon(name, bytes))
+        .collect::<Vec<_>>();
+    let work = vec![
+        item!("Công việc"),
+        item!("Tài liệu"),
+        item!("Học tập"),
+        item!("Mã nguồn"),
+        item!("Lịch"),
+        item!("Ưu tiên"),
+        item!("Tài chính"),
+        item!("Hoàn tất"),
     ];
-    let themes = vec![
-        icon!("Ảnh"),
-        icon!("Tài liệu"),
-        icon!("Mã nguồn"),
-        icon!("Âm nhạc"),
-        icon!("Lưu trữ"),
-        icon!("Yêu thích"),
+    let utilities = vec![
+        item!("Ảnh"),
+        item!("Video"),
+        item!("Âm nhạc"),
+        item!("Lưu trữ"),
+        item!("Bảo mật"),
+        item!("Tải xuống"),
+        item!("Yêu thích"),
+        item!("Đám mây"),
     ];
     vec![
         Group {
-            title: "Bộ icon có sẵn".into(),
-            icons: colors.iter().chain(&themes).cloned().collect(),
+            title: "Mẫu có sẵn".into(),
+            icons: colors
+                .iter()
+                .chain(&work)
+                .chain(&utilities)
+                .cloned()
+                .collect(),
         },
         Group {
-            title: "Có sẵn  /  Màu sắc".into(),
+            title: "Màu thư mục".into(),
             icons: colors,
         },
         Group {
-            title: "Có sẵn  /  Chủ đề".into(),
-            icons: themes,
+            title: "Công việc và học tập".into(),
+            icons: work,
+        },
+        Group {
+            title: "Tiện ích".into(),
+            icons: utilities,
         },
     ]
+}
+
+fn saved_directory() -> Result<PathBuf> {
+    Ok(Settings::file()?.with_file_name("Custom Icons"))
+}
+
+pub fn saved_group() -> Result<Option<Group>> {
+    let directory = saved_directory()?;
+    let entries = match fs::read_dir(&directory) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err.into()),
+    };
+    let mut icons = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_file() && extension(&path) == "ico" {
+            icons.push(Item {
+                name: path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                source: Source::File(path),
+            });
+        }
+    }
+    icons.sort_by_cached_key(|item| search_key(&item.name));
+    Ok((!icons.is_empty()).then(|| Group {
+        title: "Mẫu đã lưu".into(),
+        icons,
+    }))
+}
+
+pub fn save_design(bytes: &[u8], design: &Design) -> Result<PathBuf> {
+    let directory = saved_directory()?;
+    fs::create_dir_all(&directory)?;
+    let mut temp = tempfile::NamedTempFile::new_in(&directory)?;
+    temp.write_all(bytes)?;
+    temp.as_file().sync_all()?;
+    let color = PALETTE[design.color].0;
+    for number in 1..=9999 {
+        let path = directory.join(format!("{color} {number:02}.ico"));
+        match temp.persist_noclobber(&path) {
+            Ok(_) => return Ok(path),
+            Err(err) if err.error.kind() == std::io::ErrorKind::AlreadyExists => temp = err.file,
+            Err(err) => return Err(err.into()),
+        }
+    }
+    anyhow::bail!("Đã hết tên trống trong thư viện")
 }
 
 fn extension(path: &Path) -> String {
@@ -271,6 +409,7 @@ pub fn preview(source: &Source, px: u32) -> Result<Vec<u8>> {
     }
     match source {
         Source::Builtin(bytes) => closest(ico(bytes)?, px),
+        Source::Generated(bytes) => closest(ico(bytes)?, px),
         Source::File(path) if extension(path) == "ico" => closest(ico(&read_source(path)?)?, px),
         Source::File(path) => Ok(resized(&image(&read_source(path)?)?, px)?.data().to_vec()),
     }
@@ -279,6 +418,7 @@ pub fn preview(source: &Source, px: u32) -> Result<Vec<u8>> {
 pub fn folder_icon(source: &Source) -> Result<Vec<u8>> {
     match source {
         Source::Builtin(bytes) => Ok(bytes.to_vec()),
+        Source::Generated(bytes) => Ok(bytes.to_vec()),
         Source::File(path) if extension(path) == "ico" => {
             let bytes = read_source(path)?;
             let dir = ico(&bytes)?;
@@ -288,15 +428,80 @@ pub fn folder_icon(source: &Source) -> Result<Vec<u8>> {
             );
             Ok(bytes)
         }
-        Source::File(path) => {
-            let image = image(&read_source(path)?)?;
-            let mut dir = IconDir::new(ResourceType::Icon);
-            for px in [16, 24, 32, 48, 64, 128, 256] {
-                dir.add_entry(resized(&image, px)?);
-            }
-            let mut bytes = Vec::new();
-            dir.write(&mut bytes)?;
-            Ok(bytes)
-        }
+        Source::File(path) => encode(&image(&read_source(path)?)?),
+    }
+}
+
+fn encode(image: &DynamicImage) -> Result<Vec<u8>> {
+    let mut dir = IconDir::new(ResourceType::Icon);
+    for px in [16, 24, 32, 48, 64, 128, 256] {
+        dir.add_entry(resized(image, px)?);
+    }
+    let mut bytes = Vec::new();
+    dir.write(&mut bytes)?;
+    Ok(bytes)
+}
+
+pub fn compose(design: &Design) -> Result<Arc<[u8]>> {
+    let base = ico(PALETTE[design.color].2)?;
+    let decoded = base
+        .entries()
+        .iter()
+        .max_by_key(|entry| entry.width())
+        .context("Không đọc được mẫu thư mục")?
+        .decode()?;
+    let mut canvas = RgbaImage::from_raw(
+        decoded.width(),
+        decoded.height(),
+        decoded.rgba_data().to_vec(),
+    )
+    .context("Mẫu thư mục không hợp lệ")?;
+    if let Some(cover) = &design.cover {
+        let image = image(&read_source(cover)?)?
+            .resize_to_fill(153, 79, imageops::FilterType::Lanczos3)
+            .into_rgba8();
+        let frame = RgbaImage::from_pixel(159, 85, image::Rgba([255, 255, 255, 230]));
+        imageops::overlay(&mut canvas, &frame, 46, 105);
+        imageops::overlay(&mut canvas, &image, 49, 108);
+    }
+    if let Some(sticker) = STICKERS[design.sticker].1 {
+        let size = if design.cover.is_some() { 84 } else { 120 };
+        let sticker = image(sticker)?
+            .resize(size, size, imageops::FilterType::Lanczos3)
+            .into_rgba8();
+        let position = if design.cover.is_some() {
+            (150, 122)
+        } else {
+            (92, 84)
+        };
+        imageops::overlay(&mut canvas, &sticker, position.0, position.1);
+    }
+    Ok(Arc::from(encode(&DynamicImage::ImageRgba8(canvas))?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn composes_multisize_icon_from_color_cover_and_sticker() -> Result<()> {
+        let temp = tempfile::NamedTempFile::new()?;
+        std::fs::write(temp.path(), STICKERS[2].1.unwrap())?;
+        let bytes = compose(&Design {
+            color: 2,
+            cover: Some(temp.path().to_path_buf()),
+            sticker: 1,
+        })?;
+        let dir = ico(&bytes)?;
+        assert_eq!(
+            dir.entries()
+                .iter()
+                .map(IconDirEntry::width)
+                .collect::<Vec<_>>(),
+            [16, 24, 32, 48, 64, 128, 256]
+        );
+        assert!(dir.entries().last().unwrap().decode().is_ok());
+        assert_eq!(search_key("Ảnh & ĐÁM MÂY"), "anh & dam may");
+        Ok(())
     }
 }
