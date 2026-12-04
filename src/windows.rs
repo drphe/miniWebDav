@@ -275,6 +275,11 @@ pub fn set_menu(enabled: bool) -> Result<()> {
     } else {
         delete_key(MENU)?;
     }
+    notify_menu();
+    Ok(())
+}
+
+pub fn notify_menu() {
     unsafe {
         SHChangeNotify(
             SHCNE_ASSOCCHANGED as i32,
@@ -283,7 +288,6 @@ pub fn set_menu(enabled: bool) -> Result<()> {
             null(),
         );
     }
-    Ok(())
 }
 
 pub fn ansi_to_string(bytes: &[u8]) -> io::Result<String> {

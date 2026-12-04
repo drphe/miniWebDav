@@ -6,7 +6,7 @@ SetCompressor /SOLID lzma
 !include "LogicLib.nsh"
 
 !define APP "ExtraIconFolder"
-!define VERSION "0.2.0"
+!define VERSION "0.3.0"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ExtraIconFolder"
 !define MENU_KEY "Software\Classes\Directory\shell\ExtraIconFolder"
 !ifndef APP_EXE
@@ -33,7 +33,7 @@ RequestExecutionLevel user
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Vietnamese"
 
-VIProductVersion "0.2.0.0"
+VIProductVersion "0.3.0.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "Bộ cài ExtraIconFolder"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -77,6 +77,9 @@ Section "ExtraIconFolder" Main
     ${EndIf}
 
     File /oname=ExtraIconFolder.exe "${APP_EXE}"
+    File /oname=ExtraIconFolderMenu.dll "..\target\x86_64-pc-windows-gnu\release\extra_icon_folder_menu.dll"
+    File "..\dist\ExtraIconFolder.Menu.msix"
+    File "..\dist\ExtraIconFolder.Menu.cer"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     CreateShortcut "$SMPROGRAMS\ExtraIconFolder.lnk" "$INSTDIR\ExtraIconFolder.exe"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP}"
@@ -96,15 +99,34 @@ Section "ExtraIconFolder" Main
             MessageBox MB_OK|MB_ICONEXCLAMATION "Đã cài ứng dụng. Bạn có thể bật menu chuột phải trong tab Cài đặt." /SD IDOK
         ${EndIf}
     ${EndIf}
+    ClearErrors
+    ExecWait '"$INSTDIR\ExtraIconFolder.exe" --update-modern-menu' $0
+    ${If} ${Errors}
+    ${OrIf} $0 != 0
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Đã cài ứng dụng. Hãy bật lại menu chính trong tab Cài đặt nếu cần." /SD IDOK
+    ${EndIf}
 SectionEnd
 
 Section "Uninstall"
+    IfFileExists "$INSTDIR\ExtraIconFolder.exe" 0 skipModern
+        ClearErrors
+        ExecWait '"$INSTDIR\ExtraIconFolder.exe" --remove-modern-menu' $0
+        ${If} ${Errors}
+        ${OrIf} $0 != 0
+            MessageBox MB_OK|MB_ICONEXCLAMATION "Windows chưa gỡ được menu chính. Hãy tắt menu trong ExtraIconFolder trước khi gỡ ứng dụng." /SD IDOK
+            SetErrorLevel 3
+            Abort
+        ${EndIf}
+    skipModern:
     IfFileExists "$INSTDIR\ExtraIconFolder.exe" 0 +2
         ExecWait '"$INSTDIR\ExtraIconFolder.exe" --unregister-menu'
     DeleteRegKey HKCU "${MENU_KEY}"
     DeleteRegKey HKCU "${UNINSTALL_KEY}"
     Delete "$SMPROGRAMS\ExtraIconFolder.lnk"
     Delete "$INSTDIR\ExtraIconFolder.exe"
+    Delete /REBOOTOK "$INSTDIR\ExtraIconFolderMenu.dll"
+    Delete "$INSTDIR\ExtraIconFolder.Menu.msix"
+    Delete "$INSTDIR\ExtraIconFolder.Menu.cer"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"
 SectionEnd

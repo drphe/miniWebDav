@@ -1,0 +1,13 @@
+[package]
+name = "extra-icon-folder-menu"
+version = "0.3.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "extra_icon_folder_menu"
+crate-type = ["cdylib"]
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Shell"] }
+windows-core = "0.62.2"

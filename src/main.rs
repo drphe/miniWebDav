@@ -7,6 +7,8 @@ mod gui;
 #[cfg(windows)]
 mod library;
 #[cfg(windows)]
+mod modern;
+#[cfg(windows)]
 mod windows;
 
 #[cfg(windows)]
@@ -25,6 +27,18 @@ fn main() {
                 std::process::exit(1);
             }
         }
+    }
+    let maintenance = match command {
+        Some("--update-modern-menu") => Some(modern::update_registered()),
+        Some("--remove-modern-menu") => Some(modern::remove()),
+        _ => None,
+    };
+    if let Some(result) = maintenance {
+        if let Err(error) = result {
+            eprintln!("{error:#}");
+            std::process::exit(1);
+        }
+        return;
     }
     let target = match command {
         Some("--folder") => args.next().map(PathBuf::from),

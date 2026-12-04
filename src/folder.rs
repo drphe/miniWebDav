@@ -14,6 +14,7 @@ const BACKUP: &str = ".ExtraIconFolder.restore.json";
 const LOCK: &str = ".ExtraIconFolder.lock";
 const ICON_PREFIX: &str = ".ExtraIconFolder-";
 const INI_LIMIT: u64 = 256 * 1024;
+const HIDDEN_SYSTEM: u32 = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
 const PROTECTED: u32 = FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
 const FOLDER_CUSTOMIZATION: u32 = FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_SYSTEM;
 const SETTABLE: u32 = PROTECTED
@@ -215,41 +216,65 @@ fn limited_file(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn hidden_temp(folder: &Path, suffix: &str) -> Result<tempfile::NamedTempFile> {
+    Ok(tempfile::Builder::new()
+        .prefix(ICON_PREFIX)
+        .suffix(suffix)
+        .make_in(folder, |path| {
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .attributes(HIDDEN_SYSTEM | FILE_ATTRIBUTE_TEMPORARY)
+                .open(path)
+        })?)
+}
+
 fn write_profile(
     path: &Path,
     contents: &[u8],
     old_flags: Option<u32>,
     new_flags: u32,
 ) -> Result<()> {
-    let mut temp = tempfile::Builder::new()
-        .prefix(".ExtraIconFolder-")
-        .suffix(".tmp")
-        .tempfile_in(path.parent().context("Không tìm thấy thư mục đích")?)?;
+    let mut temp = hidden_temp(
+        path.parent().context("Không tìm thấy thư mục đích")?,
+        ".tmp",
+    )?;
     temp.write_all(contents)?;
     temp.as_file().sync_all()?;
-    basic_attributes(temp.path(), new_flags)?;
-    if let Some(flags) = old_flags {
-        basic_attributes(path, flags & !PROTECTED)?;
+    let temp = temp.into_temp_path();
+    basic_attributes(&temp, new_flags)?;
+
+    if let Some(flags) = old_flags.filter(|flags| flags & FILE_ATTRIBUTE_READONLY != 0) {
+        basic_attributes(path, flags & !FILE_ATTRIBUTE_READONLY)?;
     }
-    if let Err(error) = temp.persist(path) {
-        // The hidden/read-only status belongs to the original profile until the replacement succeeds.
+    // tempfile::persist clears Windows file attributes before renaming.
+    // Moving within the same directory keeps the attributes set on our staging file.
+    let flags = if old_flags.is_some() {
+        MOVEFILE_REPLACE_EXISTING
+    } else {
+        0
+    };
+    if unsafe {
+        MoveFileExW(
+            wide(temp.as_os_str()).as_ptr(),
+            wide(path.as_os_str()).as_ptr(),
+            flags,
+        )
+    } == 0
+    {
+        let error = io::Error::last_os_error();
         if let Some(flags) = old_flags {
             let _ = basic_attributes(path, flags);
         }
-        let _ = basic_attributes(error.file.path(), 0);
-        return Err(error.error.into());
+        let _ = basic_attributes(&temp, new_flags & !FILE_ATTRIBUTE_READONLY);
+        return Err(error.into());
     }
     Ok(())
 }
 
 fn write_backup(path: &Path, state: &Backup) -> Result<()> {
     let old_flags = existing(path)?.map(|meta| meta.file_attributes());
-    write_profile(
-        path,
-        &serde_json::to_vec(state)?,
-        old_flags,
-        FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM,
-    )
+    write_profile(path, &serde_json::to_vec(state)?, old_flags, HIDDEN_SYSTEM)
 }
 
 fn snapshot(profile: &Profile, ini_flags: Option<u32>, folder_flags: u32) -> Backup {
@@ -283,7 +308,7 @@ fn load_backup(path: &Path) -> Result<Option<Backup>> {
 fn cleanup(path: &Path) -> Result<()> {
     if let Some(metadata) = existing(path)? {
         let flags = metadata.file_attributes();
-        basic_attributes(path, flags & !PROTECTED)?;
+        basic_attributes(path, flags & !FILE_ATTRIBUTE_READONLY)?;
         if let Err(err) = fs::remove_file(path) {
             let _ = basic_attributes(path, flags);
             return Err(err.into());
@@ -298,7 +323,7 @@ fn lock(folder: &Path) -> Result<File> {
         .create_new(true)
         .share_mode(0)
         .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
-        .attributes(FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_TEMPORARY)
+        .attributes(HIDDEN_SYSTEM | FILE_ATTRIBUTE_TEMPORARY)
         .open(folder.join(LOCK))
         .context("Không thể mở khóa thư mục để đổi icon")
 }
@@ -325,15 +350,18 @@ pub fn apply(folder: &Path, bytes: &[u8]) -> Result<()> {
     let old_icon = previous.as_ref().and_then(|_| profile.managed_icon());
     let backup = snapshot(&profile, original_flags, flags);
 
-    let mut icon = tempfile::Builder::new()
-        .prefix(ICON_PREFIX)
-        .suffix(".ico")
-        .tempfile_in(&folder)
-        .context("Không lưu được mặt icon trong thư mục")?;
+    if previous.is_some() {
+        mark_hidden(&backup_path)?;
+    }
+    let mut icon = hidden_temp(&folder, ".ico").context("Không lưu được tệp icon trong thư mục")?;
     icon.write_all(bytes)?;
     icon.as_file().sync_all()?;
-    basic_attributes(icon.path(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)?;
-    let icon = icon.into_temp_path().keep()?;
+    basic_attributes(icon.path(), HIDDEN_SYSTEM)?;
+    let mut temp_icon = icon.into_temp_path();
+    let icon = temp_icon.to_path_buf();
+    // TempPath::keep also resets Hidden and System on Windows.
+    temp_icon.disable_cleanup(true);
+    drop(temp_icon);
     let mut created_backup = false;
     let result = (|| -> Result<()> {
         if previous.is_none() {
@@ -360,7 +388,7 @@ pub fn apply(folder: &Path, bytes: &[u8]) -> Result<()> {
             &ini,
             &profile.encode(),
             original_flags,
-            original_flags.unwrap_or(0) | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM,
+            original_flags.unwrap_or(0) | HIDDEN_SYSTEM,
         )
         .context("Không cập nhật được desktop.ini")?;
         Ok(())
@@ -387,11 +415,11 @@ pub fn reset_default(folder: &Path) -> Result<()> {
     let _guard = lock(&folder)?;
     let ini = folder.join(PROFILE);
     let Some(meta) = existing(&ini)? else {
-        return refresh(&folder);
+        return refresh_locked(&folder);
     };
     let mut profile = Profile::read(&ini)?;
     if profile.icon_settings().is_empty() {
-        return refresh(&folder);
+        return refresh_locked(&folder);
     }
 
     let path = folder.join(BACKUP);
@@ -417,7 +445,7 @@ pub fn reset_default(folder: &Path) -> Result<()> {
     backup.reset_default = true;
     write_backup(&path, &backup)?;
     profile.replace_icon(&[]);
-    if let Err(error) = write_profile(&ini, &profile.encode(), Some(flags), flags) {
+    if let Err(error) = write_profile(&ini, &profile.encode(), Some(flags), flags | HIDDEN_SYSTEM) {
         if let Some(before) = before {
             let backup_flags = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
             let _ = write_profile(&path, &before, Some(backup_flags), backup_flags);
@@ -431,7 +459,37 @@ pub fn reset_default(folder: &Path) -> Result<()> {
             let _ = cleanup(&folder.join(name));
         }
     }
-    refresh(&folder)
+    refresh_locked(&folder)
+}
+
+fn mark_hidden(path: &Path) -> Result<()> {
+    if let Some(metadata) = existing(path)? {
+        let flags = metadata.file_attributes();
+        if flags & HIDDEN_SYSTEM != HIDDEN_SYSTEM {
+            basic_attributes(path, flags | HIDDEN_SYSTEM)
+                .with_context(|| format!("Không ẩn được {}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn refresh_locked(folder: &Path) -> Result<()> {
+    let backup_path = folder.join(BACKUP);
+    if let Some(backup) = load_backup(&backup_path)? {
+        mark_hidden(&backup_path)?;
+        let ini = folder.join(PROFILE);
+        if existing(&ini)?.is_some() {
+            let profile = Profile::read(&ini)?;
+            if let Some(icon) = profile.managed_icon() {
+                mark_hidden(&folder.join(icon))?;
+                mark_hidden(&ini)?;
+            } else if backup.reset_default && profile.icon_settings().is_empty() {
+                mark_hidden(&ini)?;
+            }
+        }
+    }
+    notify_folder(folder);
+    Ok(())
 }
 
 pub fn refresh(folder: &Path) -> Result<()> {
@@ -439,8 +497,13 @@ pub fn refresh(folder: &Path) -> Result<()> {
         .canonicalize()
         .context("Không mở được thư mục đã chọn")?;
     ensure!(folder.is_dir(), "Đường dẫn không phải thư mục");
-    notify_folder(&folder);
-    Ok(())
+    if folder.join(BACKUP).exists() {
+        let _guard = lock(&folder)?;
+        refresh_locked(&folder)
+    } else {
+        notify_folder(&folder);
+        Ok(())
+    }
 }
 
 pub fn restore(folder: &Path) -> Result<()> {
@@ -487,6 +550,44 @@ pub fn restore(folder: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hides_generated_files_and_repairs_legacy_visibility() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let folder = dir.path().canonicalize()?;
+        let ini = folder.join(PROFILE);
+        fs::write(&ini, b"[.ShellClassInfo]\r\nIconResource=Other.ico,0\r\n")?;
+        let unrelated = folder.join(".ExtraIconFolder-unrelated.ico");
+        fs::write(&unrelated, b"unrelated file")?;
+        apply(&folder, include_bytes!("../assets/icons/Hồng.ico"))?;
+        let icon = folder.join(Profile::read(&ini)?.managed_icon().unwrap());
+        let backup = folder.join(BACKUP);
+        let generated = [&ini, &backup, &icon];
+        for path in generated {
+            assert_eq!(
+                fs::metadata(path)?.file_attributes() & HIDDEN_SYSTEM,
+                HIDDEN_SYSTEM,
+                "{path:?}"
+            );
+            basic_attributes(path, FILE_ATTRIBUTE_NORMAL)?;
+        }
+        refresh(&folder)?;
+        for path in generated {
+            assert_eq!(
+                fs::metadata(path)?.file_attributes() & HIDDEN_SYSTEM,
+                HIDDEN_SYSTEM,
+                "{path:?}"
+            );
+        }
+        assert_eq!(
+            fs::metadata(&unrelated)?.file_attributes() & HIDDEN_SYSTEM,
+            0
+        );
+        restore(&folder)?;
+        assert_eq!(fs::metadata(&ini)?.file_attributes() & HIDDEN_SYSTEM, 0);
+        assert_eq!(fs::read(&unrelated)?, b"unrelated file");
+        Ok(())
+    }
 
     #[test]
     fn default_preserves_external_icon_for_later_restore() -> Result<()> {

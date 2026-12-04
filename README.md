@@ -10,17 +10,27 @@ Tải `dist/ExtraIconFolder.exe` từ nhánh GitHub và chạy để cài. Thư 
 - **Tùy biến** tạo icon từ màu thư mục, ảnh bìa PNG hoặc JPEG và nhãn dán. Bấm **Áp dụng icon** để đổi icon thư mục, hoặc **Lưu mẫu** để dùng lại trong bộ **Mẫu đã lưu**.
 - **Cài đặt** lưu thư mục icon cá nhân, quét lại thư viện và bật hoặc tắt mục chuột phải. Thư viện cá nhân hỗ trợ `.ico`, `.png`, `.jpg` và `.jpeg`.
 
-Menu **Thay đổi Icon Thư mục** có ba lệnh mở ứng dụng, khôi phục icon gốc và làm mới icon. Trên Windows 11, menu nằm trong **Hiển thị thêm tùy chọn**.
+Menu **Thay đổi Icon Thư mục** có ba lệnh mở ứng dụng, khôi phục icon gốc và làm mới icon. Kiểu cũ nằm trong **Hiển thị thêm tùy chọn** trên Windows 11.
+
+### Bật menu chính của Windows 11
+
+ExtraIconFolder dùng `IExplorerCommand` và một gói định danh MSIX theo cách Microsoft hỗ trợ. Gói ký bằng chứng chỉ tự ký của ExtraIconFolder. Windows cần tin cậy chứng chỉ này trước khi bạn bật menu chính lần đầu.
+
+1. Cài ExtraIconFolder từ bộ cài trong repo này. Vào **Cài đặt → Menu chính của Windows 11 → Chứng chỉ…**.
+2. Kiểm tra chứng chỉ có chủ thể **CN=ExtraIconFolder** và SHA-256 `397f89451c327ca642e06e31a1191dd58df2307e647d193ae376a98c99a4eeb7`. Chọn **Cài đặt chứng chỉ → Máy tính cục bộ → Người đáng tin cậy (Trusted People)**. Windows yêu cầu quyền quản trị để thêm vào kho này. Tệp chứng chỉ công khai cũng có trong [thư mục dist](./dist/ExtraIconFolder.Menu.cer).
+3. Trở lại ExtraIconFolder và bấm **Bật menu chính**. Nhấp chuột phải vào một thư mục trong Explorer. Nếu Explorer chưa cập nhật menu, khởi động lại Windows Explorer từ Trình quản lý tác vụ hoặc đăng xuất rồi đăng nhập. Có thể tắt menu kiểu cũ riêng trong Cài đặt.
+
+Tham khảo tài liệu Microsoft về [menu chính của Explorer](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer) và [đăng ký gói định danh cho ứng dụng Win32](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/grant-identity-to-nonpackaged-apps).
 
 ### Khôi phục và làm mới
 
 - **Khôi phục icon gốc** trả lại icon đã lưu trước khi ExtraIconFolder thay đổi thư mục.
 - **Trả về mặc định** bỏ thiết lập icon riêng để dùng icon thư mục Windows. Có thể dùng **Khôi phục icon gốc** để lấy lại thiết lập đã lưu.
-- **Làm mới icon** yêu cầu Explorer cập nhật icon thư mục đã chọn và thư mục cha, không cần khởi động lại Explorer.
+- **Làm mới icon** đặt lại thuộc tính Hidden và System cho các tệp ExtraIconFolder quản lý, rồi yêu cầu Explorer cập nhật thư mục đã chọn và thư mục cha.
 
-Khi áp dụng, ExtraIconFolder ghi tệp icon ẩn và thông tin khôi phục cạnh `desktop.ini`. Các mục cấu hình khác trong tệp được giữ lại. Icon tùy chỉnh đi cùng thư mục khi di chuyển thư mục và các tệp ẩn của nó.
+Khi áp dụng, ExtraIconFolder lưu `desktop.ini`, icon và bản khôi phục dưới dạng tệp hệ thống ẩn. Mở thư mục trong ExtraIconFolder hoặc bấm **Làm mới icon** để ẩn lại tệp do bản cũ quản lý. Các mục cấu hình khác trong `desktop.ini` được giữ lại. Explorer vẫn có thể hiển thị các tệp này nếu bạn bật hiển thị cả tệp ẩn lẫn tệp hệ thống được bảo vệ.
 
-Cấu hình thư viện lưu tại `%LOCALAPPDATA%\ExtraIconFolder\settings.json` và mẫu tự tạo tại `%LOCALAPPDATA%\ExtraIconFolder\Custom Icons`. Gỡ ứng dụng qua **Cài đặt Windows → Ứng dụng đã cài đặt**. Bộ gỡ xóa chương trình, lối tắt và mục menu. Icon đã áp dụng vẫn nằm trong từng thư mục.
+Cấu hình thư viện lưu tại `%LOCALAPPDATA%\ExtraIconFolder\settings.json` và mẫu tự tạo tại `%LOCALAPPDATA%\ExtraIconFolder\Custom Icons`. Gỡ ứng dụng qua **Cài đặt Windows → Ứng dụng đã cài đặt**. Bộ gỡ xóa chương trình, lối tắt và đăng ký cả hai menu. Windows quản lý chứng chỉ đã nhập thủ công trong **Trusted People**. Icon đã áp dụng nằm trong từng thư mục.
 
 ## Build
 
@@ -28,11 +38,13 @@ Cần Rust stable, MinGW-w64 x64 và NSIS 3.11 trở lên có đích `amd64-unic
 
 ```sh
 rustup target add x86_64-pc-windows-gnu
-cargo build --locked --release --target x86_64-pc-windows-gnu
+cargo build --locked --workspace --release --target x86_64-pc-windows-gnu
 makensis installer/ExtraIconFolder.nsi
 ```
 
-Ứng dụng nằm tại `target/x86_64-pc-windows-gnu/release/ExtraIconFolder.exe` và bộ cài ở `dist/ExtraIconFolder.exe`. Chạy `cargo test --locked --release` trên Windows để kiểm tra ghép icon và cập nhật, đặt lại, khôi phục `desktop.ini`.
+Bộ cài nằm ở `dist/ExtraIconFolder.exe` và chứa DLL menu, MSIX đã ký và chứng chỉ công khai trong `dist`. Chạy `cargo test --locked --workspace --release` trên Windows để kiểm tra menu COM, ghép icon và cập nhật, ẩn, khôi phục `desktop.ini`.
+
+Khi thay đổi định danh hoặc manifest, đóng gói lại `installer/modern` bằng `MakeAppx pack /nv` với Windows SDK, rồi dùng `SignTool sign /fd SHA256` và chứng chỉ ký mã có chủ thể khớp `Identity/@Publisher`. Đặt MSIX đã ký và tệp CER công khai vào `dist` trước khi chạy NSIS. Khóa riêng dùng để ký được giữ ngoài repo.
 
 ## Tham khảo
 
