@@ -38,12 +38,28 @@ use windows_sys::Win32::{
     },
 };
 
-const WIDTH: i32 = 640;
+const WIDTH: i32 = 840;
 const HEIGHT: i32 = 640;
-const SIDEBAR: i32 = 116;
+const SIDEBAR: i32 = 136;
 const LOGO_SIZE: i32 = 48;
-const COLS: usize = 5;
-const PER_PAGE: usize = 20;
+const CONTENT_LEFT: i32 = SIDEBAR + 14;
+const CONTENT_RIGHT: i32 = WIDTH - 16;
+const CONTENT_WIDTH: i32 = CONTENT_RIGHT - CONTENT_LEFT;
+const TARGET_WIDTH: i32 = 172;
+const TARGET_INSET: i32 = CONTENT_LEFT + 12;
+const TARGET_INNER_WIDTH: i32 = TARGET_WIDTH - 24;
+const PREVIEW_SIZE: i32 = 122;
+const LIBRARY_LEFT: i32 = CONTENT_LEFT + TARGET_WIDTH + 12;
+const LIBRARY_INSET: i32 = LIBRARY_LEFT + 12;
+const LIBRARY_INNER_WIDTH: i32 = CONTENT_RIGHT - LIBRARY_INSET - 12;
+const COLLECTION_WIDTH: i32 = 176;
+const SEARCH_LEFT: i32 = LIBRARY_INSET + COLLECTION_WIDTH + 10;
+const SEARCH_WIDTH: i32 = LIBRARY_INNER_WIDTH - COLLECTION_WIDTH - 10;
+const SETTINGS_INSET: i32 = CONTENT_LEFT + 16;
+const SETTINGS_INNER_WIDTH: i32 = CONTENT_WIDTH - 32;
+const THUMBNAIL_SIZE: i32 = 52;
+const COLS: usize = 6;
+const PER_PAGE: usize = COLS * 4;
 const TAB_MAIN: u16 = 101;
 const TAB_DESIGN: u16 = 102;
 const TAB_SETTINGS: u16 = 103;
@@ -68,7 +84,7 @@ const SAVE_DESIGN: u16 = 121;
 const MODERN_MENU: u16 = 122;
 const CERTIFICATE: u16 = 123;
 const GRID: u16 = 130;
-const COLORS: u16 = 155;
+const COLORS: u16 = GRID + PER_PAGE as u16;
 const THEME_FIRST: u16 = COLORS + library::PALETTE.len() as u16;
 const ACCENT_FIRST: u16 = THEME_FIRST + Theme::OPTIONS.len() as u16;
 const LAST: usize = ACCENT_FIRST as usize + Accent::OPTIONS.len();
@@ -474,7 +490,7 @@ impl Ui {
             (TAB_SETTINGS, "Cài đặt"),
             (CHOOSE_TARGET, "Chọn thư mục…"),
             (APPLY, "Áp dụng icon"),
-            (RESTORE, "Khôi phục gốc"),
+            (RESTORE, "Khôi phục icon gốc"),
             (DEFAULT, "Trả về mặc định"),
             (REFRESH, "Làm mới icon"),
             (CHOOSE_ICON_PATH, "Đổi thư mục…"),
@@ -534,7 +550,7 @@ impl Ui {
         Ok(())
     }
     fn load_standard(&mut self) {
-        let px = self.px(105);
+        let px = self.px(PREVIEW_SIZE);
         self.standard = library::preview(&library::DEFAULT_ICON, px as u32)
             .ok()
             .and_then(|raw| Icon::from_resource(&raw, px));
@@ -592,48 +608,60 @@ impl Ui {
                 );
             }
         }
-        for (id, x, y, w, h) in [
-            (TAB_MAIN, 9, 112, 99, 37),
-            (TAB_DESIGN, 9, 157, 99, 37),
-            (TAB_SETTINGS, 9, 202, 99, 37),
-            (CHOOSE_TARGET, 139, 111, 118, 32),
-            (TARGET, 139, 178, 118, 28),
-            (APPLY, 139, 421, 118, 34),
-            (RESTORE, 139, 468, 118, 32),
-            (DEFAULT, 139, 509, 118, 32),
-            (REFRESH, 139, 550, 118, 32),
-            (GROUPS, 287, 114, 121, 250),
-            (SEARCH, 416, 114, 198, 29),
-            (PREVIOUS, 541, 550, 32, 30),
-            (NEXT, 582, 550, 32, 30),
-            (ICON_PATH, 146, 272, 272, 30),
-            (CHOOSE_ICON_PATH, 428, 272, 114, 30),
-            (RESCAN, 552, 272, 57, 30),
-            (MENU, 478, 389, 131, 32),
-            (CERTIFICATE, 345, 526, 123, 32),
-            (MODERN_MENU, 478, 526, 131, 32),
-            (COVER, 287, 257, 101, 31),
-            (REMOVE_COVER, 394, 257, 66, 31),
-            (STICKER, 287, 344, 327, 220),
-            (SAVE_DESIGN, 287, 425, 125, 33),
+        for (id, y) in [(TAB_MAIN, 112), (TAB_DESIGN, 157), (TAB_SETTINGS, 202)] {
+            self.move_view(id, 9, y, SIDEBAR - 18, 37);
+        }
+        for (id, y, height) in [
+            (CHOOSE_TARGET, 111, 32),
+            (TARGET, 178, 28),
+            (APPLY, 421, 34),
+            (RESTORE, 468, 32),
+            (DEFAULT, 509, 32),
+            (REFRESH, 550, 32),
         ] {
-            self.move_view(id, x, y, w, h);
+            self.move_view(id, TARGET_INSET, y, TARGET_INNER_WIDTH, height);
+        }
+        let settings_right = SETTINGS_INSET + SETTINGS_INNER_WIDTH;
+        let library_right = LIBRARY_INSET + LIBRARY_INNER_WIDTH;
+        for (id, x, y, width, height) in [
+            (GROUPS, LIBRARY_INSET, 114, COLLECTION_WIDTH, 250),
+            (SEARCH, SEARCH_LEFT, 114, SEARCH_WIDTH, 29),
+            (PREVIOUS, library_right - 74, 550, 33, 30),
+            (NEXT, library_right - 33, 550, 33, 30),
+            (
+                ICON_PATH,
+                SETTINGS_INSET,
+                272,
+                SETTINGS_INNER_WIDTH - 216,
+                30,
+            ),
+            (CHOOSE_ICON_PATH, settings_right - 206, 272, 122, 30),
+            (RESCAN, settings_right - 74, 272, 74, 30),
+            (MENU, settings_right - 144, 389, 144, 32),
+            (CERTIFICATE, settings_right - 280, 526, 126, 32),
+            (MODERN_MENU, settings_right - 144, 526, 144, 32),
+            (COVER, LIBRARY_INSET, 257, 110, 31),
+            (REMOVE_COVER, LIBRARY_INSET + 118, 257, 72, 31),
+            (STICKER, LIBRARY_INSET, 344, LIBRARY_INNER_WIDTH, 220),
+            (SAVE_DESIGN, LIBRARY_INSET, 425, 125, 33),
+        ] {
+            self.move_view(id, x, y, width, height);
         }
         for index in 0..Theme::OPTIONS.len() {
             self.move_view(
                 THEME_FIRST + index as u16,
-                249 + index as i32 * 89,
+                SETTINGS_INSET + 108 + index as i32 * 108,
                 104,
-                82,
+                98,
                 30,
             );
         }
         for index in 0..Accent::OPTIONS.len() {
             self.move_view(
                 ACCENT_FIRST + index as u16,
-                249 + index as i32 * 92,
+                SETTINGS_INSET + 108 + index as i32 * 108,
                 148,
-                86,
+                98,
                 30,
             );
         }
@@ -657,13 +685,21 @@ impl Ui {
                 }
             }
         }
+        let cell_width = LIBRARY_INNER_WIDTH / COLS as i32;
         for slot in 0..PER_PAGE {
-            let x = 287 + (slot % COLS) as i32 * 66;
+            let x = LIBRARY_INSET + 2 + (slot % COLS) as i32 * cell_width;
             let y = 167 + (slot / COLS) as i32 * 87;
-            self.move_view(GRID + slot as u16, x, y, 62, 82);
+            self.move_view(GRID + slot as u16, x, y, cell_width - 4, 85);
         }
+        let swatch_width = LIBRARY_INNER_WIDTH / library::PALETTE.len() as i32;
         for index in 0..library::PALETTE.len() {
-            self.move_view(COLORS + index as u16, 287 + index as i32 * 41, 165, 35, 38);
+            self.move_view(
+                COLORS + index as u16,
+                LIBRARY_INSET + index as i32 * swatch_width,
+                165,
+                swatch_width - 10,
+                38,
+            );
         }
         self.visibility();
         self.refresh();
@@ -709,8 +745,11 @@ impl Ui {
         for id in [TARGET, CHOOSE_TARGET, APPLY, RESTORE, DEFAULT, REFRESH] {
             show(id, workspace);
         }
-        for id in [GROUPS, SEARCH, PREVIOUS, NEXT] {
+        for id in [GROUPS, SEARCH] {
             show(id, library);
+        }
+        for id in [PREVIOUS, NEXT] {
+            show(id, library && self.filtered.len() > PER_PAGE);
         }
         for id in [COVER, REMOVE_COVER, STICKER, SAVE_DESIGN] {
             show(id, design);
@@ -796,7 +835,7 @@ impl Ui {
         let serial = self.grid_serial.fetch_add(1, Ordering::Relaxed) + 1;
         let latest = self.grid_serial.clone();
         let tx = self.sender.clone();
-        let size = self.px(48) as u32;
+        let size = self.px(THUMBNAIL_SIZE) as u32;
         if !sources.is_empty() {
             thread::spawn(move || {
                 let mut icons = Vec::with_capacity(sources.len());
@@ -820,7 +859,7 @@ impl Ui {
         };
         let source = item.source.clone();
         let serial = self.preview_serial;
-        let size = self.px(105) as u32;
+        let size = self.px(PREVIEW_SIZE) as u32;
         let tx = self.sender.clone();
         thread::spawn(move || {
             let _ = tx.send(Message::Preview(
@@ -1128,7 +1167,7 @@ impl Ui {
                 Message::Grid(serial, icons)
                     if serial == self.grid_serial.load(Ordering::Relaxed) =>
                 {
-                    let px = self.px(48);
+                    let px = self.px(THUMBNAIL_SIZE);
                     self.thumbnails = icons
                         .into_iter()
                         .map(|data| data.and_then(|bytes| Icon::from_resource(&bytes, px)))
@@ -1137,7 +1176,7 @@ impl Ui {
                 }
                 Message::Preview(serial, bytes) if serial == self.preview_serial => {
                     self.chosen_preview =
-                        bytes.and_then(|bytes| Icon::from_resource(&bytes, self.px(105)));
+                        bytes.and_then(|bytes| Icon::from_resource(&bytes, self.px(PREVIEW_SIZE)));
                     self.refresh();
                 }
                 Message::Design(serial, result) => {
@@ -1149,7 +1188,7 @@ impl Ui {
                     match result {
                         Ok(ico) => {
                             let source = Source::Generated(ico);
-                            let px = self.px(105);
+                            let px = self.px(PREVIEW_SIZE);
                             self.preview = library::preview(&source, px as u32)
                                 .ok()
                                 .and_then(|raw| Icon::from_resource(&raw, px));
@@ -1308,17 +1347,29 @@ impl Ui {
         );
         self.label(
             dc,
-            (132, 15, 490, 37),
+            (CONTENT_LEFT, 15, CONTENT_WIDTH, 37),
             self.tab.title(),
             self.fonts.title,
             p.text,
         );
-        self.block(dc, self.box_rect(132, 56, 492, 1), p.line, p.line, 0);
+        self.block(
+            dc,
+            self.box_rect(CONTENT_LEFT, 56, CONTENT_WIDTH, 1),
+            p.line,
+            p.line,
+            0,
+        );
         if self.tab == Tab::Settings {
             self.paint_settings(dc);
         } else {
             self.paint_target(dc);
-            self.block(dc, self.box_rect(277, 70, 348, 526), p.surface, p.line, 7);
+            self.block(
+                dc,
+                self.box_rect(LIBRARY_LEFT, 70, CONTENT_RIGHT - LIBRARY_LEFT, 526),
+                p.surface,
+                p.line,
+                7,
+            );
             if self.tab == Tab::Library {
                 self.paint_library(dc);
             } else {
@@ -1331,10 +1382,10 @@ impl Ui {
                 NoticeTone::Success => p.accent,
                 NoticeTone::Error => p.error,
             };
-            self.block(dc, self.box_rect(132, 609, 2, 20), color, color, 0);
+            self.block(dc, self.box_rect(CONTENT_LEFT, 609, 2, 20), color, color, 0);
             self.label(
                 dc,
-                (141, 606, 482, 26),
+                (CONTENT_LEFT + 9, 606, CONTENT_WIDTH - 9, 26),
                 &self.notice,
                 self.fonts.small,
                 color,
@@ -1346,10 +1397,16 @@ impl Ui {
     }
     fn paint_target(&self, dc: HDC) {
         let p = self.palette;
-        self.block(dc, self.box_rect(129, 70, 139, 526), p.surface, p.line, 7);
+        self.block(
+            dc,
+            self.box_rect(CONTENT_LEFT, 70, TARGET_WIDTH, 526),
+            p.surface,
+            p.line,
+            7,
+        );
         self.label(
             dc,
-            (139, 81, 118, 24),
+            (TARGET_INSET, 81, TARGET_INNER_WIDTH, 24),
             "Thư mục đích",
             self.fonts.strong,
             p.text,
@@ -1360,15 +1417,21 @@ impl Ui {
         });
         self.label(
             dc,
-            (139, 150, 118, 24),
+            (TARGET_INSET, 150, TARGET_INNER_WIDTH, 24),
             target.as_deref().unwrap_or("Chưa chọn thư mục"),
             self.fonts.small,
             p.muted,
         );
-        self.block(dc, self.box_rect(139, 224, 118, 176), p.field, p.line, 5);
+        self.block(
+            dc,
+            self.box_rect(TARGET_INSET, 224, TARGET_INNER_WIDTH, 176),
+            p.field,
+            p.line,
+            5,
+        );
         self.label(
             dc,
-            (148, 231, 103, 22),
+            (TARGET_INSET + 9, 231, TARGET_INNER_WIDTH - 18, 22),
             "Xem trước",
             self.fonts.small,
             p.muted,
@@ -1382,11 +1445,11 @@ impl Ui {
             unsafe {
                 DrawIconEx(
                     dc,
-                    self.px(148),
-                    self.px(256),
+                    self.px(TARGET_INSET + (TARGET_INNER_WIDTH - PREVIEW_SIZE) / 2),
+                    self.px(251),
                     icon.0,
-                    self.px(100),
-                    self.px(100),
+                    self.px(PREVIEW_SIZE),
+                    self.px(PREVIEW_SIZE),
                     0,
                     null_mut(),
                     DI_NORMAL,
@@ -1405,7 +1468,7 @@ impl Ui {
         };
         self.text(
             dc,
-            self.box_rect(143, 360, 110, 28),
+            self.box_rect(TARGET_INSET + 4, 373, TARGET_INNER_WIDTH - 8, 23),
             caption,
             self.fonts.small,
             p.muted,
@@ -1414,21 +1477,33 @@ impl Ui {
     }
     fn paint_library(&self, dc: HDC) {
         let p = self.palette;
-        self.label(dc, (287, 82, 121, 24), "Bộ icon", self.fonts.strong, p.text);
         self.label(
             dc,
-            (416, 82, 198, 24),
+            (LIBRARY_INSET, 82, COLLECTION_WIDTH, 24),
+            "Bộ icon",
+            self.fonts.strong,
+            p.text,
+        );
+        self.label(
+            dc,
+            (SEARCH_LEFT, 82, SEARCH_WIDTH, 24),
             "Tìm kiếm",
             self.fonts.strong,
             p.text,
         );
         for y in [153, 536] {
-            self.block(dc, self.box_rect(287, y, 327, 1), p.line, p.line, 0);
+            self.block(
+                dc,
+                self.box_rect(LIBRARY_INSET, y, LIBRARY_INNER_WIDTH, 1),
+                p.line,
+                p.line,
+                0,
+            );
         }
         if self.filtered.is_empty() {
             self.label(
                 dc,
-                (294, 183, 308, 26),
+                (LIBRARY_INSET, 183, LIBRARY_INNER_WIDTH, 26),
                 "Không tìm thấy icon phù hợp",
                 self.fonts.normal,
                 p.muted,
@@ -1444,20 +1519,26 @@ impl Ui {
                 self.filtered.len()
             )
         };
-        self.label(dc, (287, 549, 220, 32), &shown, self.fonts.small, p.muted);
+        self.label(
+            dc,
+            (LIBRARY_INSET, 549, LIBRARY_INNER_WIDTH - 88, 32),
+            &shown,
+            self.fonts.small,
+            p.muted,
+        );
     }
     fn paint_design(&self, dc: HDC) {
         let p = self.palette;
         self.label(
             dc,
-            (287, 127, 327, 24),
+            (LIBRARY_INSET, 127, LIBRARY_INNER_WIDTH, 24),
             "Màu thư mục",
             self.fonts.strong,
             p.text,
         );
         self.label(
             dc,
-            (287, 225, 327, 24),
+            (LIBRARY_INSET, 225, LIBRARY_INNER_WIDTH, 24),
             "Ảnh bìa",
             self.fonts.strong,
             p.text,
@@ -1466,7 +1547,7 @@ impl Ui {
         if let Some(cover) = cover {
             self.label(
                 dc,
-                (468, 257, 146, 31),
+                (LIBRARY_INSET + 202, 257, LIBRARY_INNER_WIDTH - 202, 31),
                 &cover.to_string_lossy(),
                 self.fonts.small,
                 p.muted,
@@ -1474,15 +1555,21 @@ impl Ui {
         }
         self.label(
             dc,
-            (287, 311, 327, 24),
+            (LIBRARY_INSET, 311, LIBRARY_INNER_WIDTH, 24),
             "Nhãn dán",
             self.fonts.strong,
             p.text,
         );
-        self.block(dc, self.box_rect(287, 402, 327, 1), p.line, p.line, 0);
+        self.block(
+            dc,
+            self.box_rect(LIBRARY_INSET, 402, LIBRARY_INNER_WIDTH, 1),
+            p.line,
+            p.line,
+            0,
+        );
         self.label(
             dc,
-            (287, 472, 327, 24),
+            (LIBRARY_INSET, 472, LIBRARY_INNER_WIDTH, 24),
             "Mẫu đã lưu xuất hiện trong thư viện icon.",
             self.fonts.small,
             p.muted,
@@ -1491,19 +1578,31 @@ impl Ui {
     fn paint_settings(&self, dc: HDC) {
         let p = self.palette;
         for (y, height) in [(70, 129), (211, 105), (328, 107), (447, 130)] {
-            self.block(dc, self.box_rect(130, y, 495, height), p.surface, p.line, 7);
+            self.block(
+                dc,
+                self.box_rect(CONTENT_LEFT, y, CONTENT_WIDTH, height),
+                p.surface,
+                p.line,
+                7,
+            );
         }
         self.label(
             dc,
-            (146, 77, 463, 23),
+            (SETTINGS_INSET, 77, SETTINGS_INNER_WIDTH, 23),
             "Giao diện",
             self.fonts.strong,
             p.text,
         );
-        self.label(dc, (146, 104, 96, 30), "Chủ đề", self.fonts.normal, p.muted);
         self.label(
             dc,
-            (146, 148, 96, 30),
+            (SETTINGS_INSET, 104, 96, 30),
+            "Chủ đề",
+            self.fonts.normal,
+            p.muted,
+        );
+        self.label(
+            dc,
+            (SETTINGS_INSET, 148, 96, 30),
             "Màu nhấn",
             self.fonts.normal,
             p.muted,
@@ -1511,14 +1610,14 @@ impl Ui {
 
         self.label(
             dc,
-            (146, 219, 463, 24),
+            (SETTINGS_INSET, 219, SETTINGS_INNER_WIDTH, 24),
             "Thư mục icon cá nhân",
             self.fonts.strong,
             p.text,
         );
         self.label(
             dc,
-            (146, 242, 463, 22),
+            (SETTINGS_INSET, 242, SETTINGS_INNER_WIDTH, 22),
             "Duyệt .ico, .png và .jpg theo các thư mục con.",
             self.fonts.small,
             p.muted,
@@ -1526,21 +1625,21 @@ impl Ui {
 
         self.label(
             dc,
-            (146, 336, 463, 24),
+            (SETTINGS_INSET, 336, SETTINGS_INNER_WIDTH, 24),
             "Menu chuột phải kiểu cũ",
             self.fonts.strong,
             p.text,
         );
         self.label(
             dc,
-            (146, 359, 463, 22),
+            (SETTINGS_INSET, 359, SETTINGS_INNER_WIDTH, 22),
             "Trên Windows 11, mở Hiển thị thêm tùy chọn.",
             self.fonts.small,
             p.muted,
         );
         self.label(
             dc,
-            (146, 390, 318, 30),
+            (SETTINGS_INSET, 390, SETTINGS_INNER_WIDTH - 154, 30),
             if self.menu_on {
                 "Đã thêm ExtraIconFolder"
             } else {
@@ -1552,14 +1651,14 @@ impl Ui {
 
         self.label(
             dc,
-            (146, 457, 463, 24),
+            (SETTINGS_INSET, 457, SETTINGS_INNER_WIDTH, 24),
             "Menu chính của Windows 11",
             self.fonts.strong,
             p.text,
         );
         self.label(
             dc,
-            (146, 481, 463, 22),
+            (SETTINGS_INSET, 481, SETTINGS_INNER_WIDTH, 22),
             "Bật lần đầu cần tin cậy chứng chỉ ExtraIconFolder.",
             self.fonts.small,
             p.muted,
@@ -1575,7 +1674,7 @@ impl Ui {
         };
         self.label(
             dc,
-            (146, 526, 193, 32),
+            (SETTINGS_INSET, 526, SETTINGS_INNER_WIDTH - 290, 32),
             status,
             self.fonts.normal,
             if self.modern_on == Some(true) {
@@ -1694,13 +1793,13 @@ impl Ui {
                 },
                 5,
             );
-            let size = self.px(46);
+            let size = self.px(THUMBNAIL_SIZE);
             if let Some(Some(icon)) = self.thumbnails.get(slot) {
                 unsafe {
                     DrawIconEx(
                         dc,
                         (r.right - size) / 2,
-                        self.px(4),
+                        self.px(2),
                         icon.0,
                         size,
                         size,
@@ -1713,7 +1812,7 @@ impl Ui {
             let label = RECT {
                 left: self.px(2),
                 right: r.right - self.px(2),
-                top: self.px(50),
+                top: self.px(THUMBNAIL_SIZE + 2),
                 bottom: r.bottom - self.px(1),
             };
             self.text(
@@ -1771,7 +1870,7 @@ impl Ui {
             CHOOSE_TARGET => ("Chọn thư mục…", false, false),
             CHOOSE_ICON_PATH => ("Đổi thư mục…", false, false),
             APPLY => ("Áp dụng icon", true, false),
-            RESTORE => ("Khôi phục gốc", false, false),
+            RESTORE => ("Khôi phục icon gốc", false, false),
             DEFAULT => ("Trả về mặc định", false, false),
             REFRESH => ("Làm mới icon", false, false),
             PREVIOUS => ("‹", false, false),

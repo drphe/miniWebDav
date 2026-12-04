@@ -1,12 +1,12 @@
 # ExtraIconFolder
 
-Ứng dụng Rust cho Windows 10/11 x64 để đổi biểu tượng thư mục từ cửa sổ 640 × 640 px hoặc từ menu chuột phải của File Explorer.
+Ứng dụng Rust cho Windows 10/11 x64 để đổi biểu tượng thư mục từ cửa sổ 840 × 640 px hoặc từ menu chuột phải của File Explorer.
 
 ## Cài và sử dụng
 
 Tải `dist/ExtraIconFolder.exe` từ nhánh GitHub và chạy để cài. Thư mục mặc định là `%LOCALAPPDATA%\Programs\ExtraIconFolder`, thường nằm trên ổ C. Bộ cài tạo lối tắt trong Start và đăng ký menu cho tài khoản Windows hiện tại.
 
-- **Thư viện** có 24 icon vẽ sẵn. Chọn thư mục đích, bộ icon hoặc thư mục con, tìm theo tên rồi bấm icon để xem trước. Ô tìm kiếm nhận từ khóa tiếng Việt có dấu và không dấu.
+- **Thư viện** có 24 icon vẽ sẵn với sáu icon mỗi hàng. Chọn thư mục đích, bộ icon hoặc thư mục con, tìm theo tên rồi bấm icon để xem trước. Ô tìm kiếm nhận từ khóa tiếng Việt có dấu và không dấu.
 - **Tùy biến** tạo icon từ màu thư mục, ảnh bìa PNG hoặc JPEG và nhãn dán. Bấm **Áp dụng icon** để đổi icon thư mục, hoặc **Lưu mẫu** để dùng lại trong bộ **Mẫu đã lưu**.
 - **Cài đặt** có chủ đề **Sáng**, **Tối** và **Hệ thống**, cùng bốn màu nhấn **Xanh ngọc**, **Xanh lam**, **Tím** và **Hổ phách**. Thay đổi áp dụng ngay và được lưu. Mặc định ứng dụng theo chủ đề Windows và dùng màu xanh ngọc.
 - Trong **Cài đặt**, có thể chọn thư mục icon cá nhân, quét lại thư viện và quản lý menu chuột phải. Thư viện cá nhân hỗ trợ `.ico`, `.png`, `.jpg` và `.jpeg`.
