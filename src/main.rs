@@ -1,6 +1,8 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 #[cfg(windows)]
+mod appearance;
+#[cfg(windows)]
 mod folder;
 #[cfg(windows)]
 mod gui;

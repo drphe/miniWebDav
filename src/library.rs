@@ -1,3 +1,4 @@
+use crate::appearance::{Accent, Theme};
 use anyhow::{Context, Result, ensure};
 use ico::{IconDir, IconDirEntry, IconImage, ResourceType};
 use image::{DynamicImage, ImageReader, Limits, RgbaImage, imageops};
@@ -29,10 +30,12 @@ pub struct Group {
     pub icons: Vec<Item>,
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Settings {
     pub icon_directory: Option<PathBuf>,
+    pub theme: Theme,
+    pub accent: Accent,
 }
 
 impl Settings {

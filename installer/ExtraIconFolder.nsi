@@ -6,7 +6,7 @@ SetCompressor /SOLID lzma
 !include "LogicLib.nsh"
 
 !define APP "ExtraIconFolder"
-!define VERSION "0.3.0"
+!define VERSION "0.4.0"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ExtraIconFolder"
 !define MENU_KEY "Software\Classes\Directory\shell\ExtraIconFolder"
 !ifndef APP_EXE
@@ -33,7 +33,7 @@ RequestExecutionLevel user
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Vietnamese"
 
-VIProductVersion "0.3.0.0"
+VIProductVersion "0.4.0.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "Bộ cài ExtraIconFolder"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -80,6 +80,7 @@ Section "ExtraIconFolder" Main
     File /oname=ExtraIconFolderMenu.dll "..\target\x86_64-pc-windows-gnu\release\extra_icon_folder_menu.dll"
     File "..\dist\ExtraIconFolder.Menu.msix"
     File "..\dist\ExtraIconFolder.Menu.cer"
+    File "..\assets\NotoSans-license.txt"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     CreateShortcut "$SMPROGRAMS\ExtraIconFolder.lnk" "$INSTDIR\ExtraIconFolder.exe"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP}"
@@ -127,6 +128,7 @@ Section "Uninstall"
     Delete /REBOOTOK "$INSTDIR\ExtraIconFolderMenu.dll"
     Delete "$INSTDIR\ExtraIconFolder.Menu.msix"
     Delete "$INSTDIR\ExtraIconFolder.Menu.cer"
+    Delete "$INSTDIR\NotoSans-license.txt"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"
 SectionEnd

@@ -1,4 +1,5 @@
 use crate::{
+    appearance::{Accent, Palette, Theme},
     folder,
     library::{self, Design, Group, Item, Settings, Source},
     modern,
@@ -17,16 +18,19 @@ use std::{
     thread,
 };
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-    Graphics::Gdi::*,
+    Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Graphics::{
+        Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
+        Gdi::*,
+    },
     System::{
         Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
         LibraryLoader::GetModuleHandleW,
     },
     UI::{
         Controls::{
-            DRAWITEMSTRUCT, EM_SETCUEBANNER, EM_SETLIMITTEXT, EM_SETMARGINS, ODS_DISABLED,
-            ODS_FOCUS, ODS_SELECTED,
+            DRAWITEMSTRUCT, EM_SETCUEBANNER, EM_SETLIMITTEXT, EM_SETMARGINS, MEASUREITEMSTRUCT,
+            ODS_COMBOBOXEDIT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED,
         },
         HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow},
         Input::KeyboardAndMouse::{EnableWindow, SetFocus},
@@ -36,6 +40,8 @@ use windows_sys::Win32::{
 
 const WIDTH: i32 = 640;
 const HEIGHT: i32 = 640;
+const SIDEBAR: i32 = 116;
+const LOGO_SIZE: i32 = 48;
 const COLS: usize = 5;
 const PER_PAGE: usize = 20;
 const TAB_MAIN: u16 = 101;
@@ -63,24 +69,33 @@ const MODERN_MENU: u16 = 122;
 const CERTIFICATE: u16 = 123;
 const GRID: u16 = 130;
 const COLORS: u16 = 155;
-const LAST: usize = COLORS as usize + library::PALETTE.len();
+const THEME_FIRST: u16 = COLORS + library::PALETTE.len() as u16;
+const ACCENT_FIRST: u16 = THEME_FIRST + Theme::OPTIONS.len() as u16;
+const LAST: usize = ACCENT_FIRST as usize + Accent::OPTIONS.len();
 const TIMER: usize = 1;
-const BG: u32 = 0xf1f4f5;
-const PAPER: u32 = 0xffffff;
-const INK: u32 = 0x12272a;
-const MUTED: u32 = 0x4a6365;
-const BORDER: u32 = 0xd6e1e1;
-const ACCENT: u32 = 0x146b5d;
-const FOCUS: u32 = 0x0c574c;
-const TINT: u32 = 0xe4f3ee;
-const PREVIEW_BG: u32 = 0xeff6f4;
-const ERROR: u32 = 0xa52d44;
+
+#[derive(Clone, Copy)]
+enum NoticeTone {
+    Quiet,
+    Success,
+    Error,
+}
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
     Library,
     Design,
     Settings,
+}
+
+impl Tab {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Library => "Thư viện icon",
+            Self::Design => "Tùy biến icon",
+            Self::Settings => "Cài đặt",
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -120,6 +135,20 @@ enum Message {
 
 struct Icon(HICON);
 impl Icon {
+    fn application(size: i32) -> Option<Self> {
+        let icon = unsafe {
+            LoadImageW(
+                GetModuleHandleW(null()),
+                handle(101).cast(),
+                IMAGE_ICON,
+                size,
+                size,
+                LR_DEFAULTCOLOR,
+            )
+        };
+        (!icon.is_null()).then_some(Self(icon.cast()))
+    }
+
     fn from_resource(raw: &[u8], size: i32) -> Option<Self> {
         let icon = unsafe {
             CreateIconFromResourceEx(
@@ -143,6 +172,66 @@ impl Drop for Icon {
     }
 }
 
+struct FontResources([HANDLE; 2]);
+
+impl FontResources {
+    fn load() -> Self {
+        Self(
+            [
+                include_bytes!("../assets/NotoSans-Regular.ttf").as_slice(),
+                include_bytes!("../assets/NotoSans-Bold.ttf").as_slice(),
+            ]
+            .map(|bytes| {
+                let mut count = 0;
+                unsafe {
+                    AddFontMemResourceEx(
+                        bytes.as_ptr().cast(),
+                        bytes.len() as u32,
+                        null(),
+                        &mut count,
+                    )
+                }
+            }),
+        )
+    }
+
+    fn family(&self) -> &'static str {
+        if self.0.iter().all(|handle| !handle.is_null()) {
+            "Noto Sans"
+        } else {
+            "Segoe UI"
+        }
+    }
+}
+
+impl Drop for FontResources {
+    fn drop(&mut self) {
+        for handle in self.0.into_iter().filter(|handle| !handle.is_null()) {
+            unsafe {
+                RemoveFontMemResourceEx(handle);
+            }
+        }
+    }
+}
+
+struct FieldBrush(HBRUSH);
+
+impl FieldBrush {
+    fn new(color: u32) -> Self {
+        Self(unsafe { CreateSolidBrush(color_ref(color)) })
+    }
+}
+
+impl Drop for FieldBrush {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                DeleteObject(self.0);
+            }
+        }
+    }
+}
+
 struct Fonts {
     title: HFONT,
     strong: HFONT,
@@ -150,32 +239,31 @@ struct Fonts {
     small: HFONT,
 }
 impl Fonts {
-    fn new(dpi: i32) -> Self {
-        fn font(dpi: i32, px: i32, weight: i32) -> HFONT {
-            unsafe {
-                CreateFontW(
-                    -(px * dpi / 96).max(1),
-                    0,
-                    0,
-                    0,
-                    weight,
-                    0,
-                    0,
-                    0,
-                    DEFAULT_CHARSET.into(),
-                    OUT_DEFAULT_PRECIS.into(),
-                    CLIP_DEFAULT_PRECIS.into(),
-                    CLEARTYPE_QUALITY.into(),
-                    (DEFAULT_PITCH | FF_DONTCARE).into(),
-                    wide("Segoe UI").as_ptr(),
-                )
-            }
-        }
+    fn new(dpi: i32, family: &str) -> Self {
+        let family = wide(family);
+        let font = |px: i32, weight: i32| unsafe {
+            CreateFontW(
+                -(px * dpi / 96).max(1),
+                0,
+                0,
+                0,
+                weight,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET.into(),
+                OUT_DEFAULT_PRECIS.into(),
+                CLIP_DEFAULT_PRECIS.into(),
+                CLEARTYPE_QUALITY.into(),
+                (DEFAULT_PITCH | FF_DONTCARE).into(),
+                family.as_ptr(),
+            )
+        };
         Self {
-            title: font(dpi, 26, 700),
-            strong: font(dpi, 14, 650),
-            normal: font(dpi, 14, 400),
-            small: font(dpi, 12, 400),
+            title: font(24, 700),
+            strong: font(13, 700),
+            normal: font(13, 400),
+            small: font(12, 400),
         }
     }
 }
@@ -196,7 +284,10 @@ struct Ui {
     views: [HWND; LAST],
     dpi: i32,
     fonts: Fonts,
-    logo: HICON,
+    font_family: &'static str,
+    palette: Palette,
+    field_brush: FieldBrush,
+    logo: Option<Icon>,
     tab: Tab,
     target: Option<PathBuf>,
     has_backup: bool,
@@ -220,7 +311,7 @@ struct Ui {
     design_serial: u64,
     building: bool,
     notice: String,
-    notice_color: u32,
+    notice_tone: NoticeTone,
     busy: bool,
     scans: u64,
     grid_serial: Arc<AtomicU64>,
@@ -230,20 +321,24 @@ struct Ui {
 }
 
 impl Ui {
-    fn new(hwnd: HWND, logo: HICON, target: Option<PathBuf>) -> Self {
+    fn new(hwnd: HWND, target: Option<PathBuf>, font_family: &'static str) -> Self {
         let (sender, receiver) = mpsc::channel();
         let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96) as i32;
-        let (settings, notice, notice_color) = match Settings::load() {
-            Ok(settings) => (settings, String::new(), MUTED),
-            Err(err) => (Settings::default(), err.to_string(), ERROR),
+        let (settings, notice, notice_tone) = match Settings::load() {
+            Ok(settings) => (settings, String::new(), NoticeTone::Quiet),
+            Err(err) => (Settings::default(), err.to_string(), NoticeTone::Error),
         };
+        let palette = Palette::new(settings.theme, settings.accent);
         let target = target.filter(|path| path.is_dir());
         Self {
             hwnd,
             views: [null_mut(); LAST],
             dpi,
-            fonts: Fonts::new(dpi),
-            logo,
+            fonts: Fonts::new(dpi, font_family),
+            font_family,
+            palette,
+            field_brush: FieldBrush::new(palette.field),
+            logo: Icon::application((LOGO_SIZE * dpi + 48) / 96),
             tab: Tab::Library,
             has_backup: target.as_deref().is_some_and(folder::can_restore),
             target,
@@ -267,7 +362,7 @@ impl Ui {
             design_serial: 0,
             building: false,
             notice,
-            notice_color,
+            notice_tone,
             busy: false,
             scans: 0,
             grid_serial: Arc::new(AtomicU64::new(0)),
@@ -299,10 +394,51 @@ impl Ui {
             }
         }
     }
-    fn status(&mut self, notice: impl Into<String>, color: u32) {
+    fn status(&mut self, notice: impl Into<String>, tone: NoticeTone) {
         self.notice = notice.into();
-        self.notice_color = color;
+        self.notice_tone = tone;
         self.refresh();
+    }
+    fn update_caption_theme(&self) {
+        let dark = i32::from(self.palette.dark);
+        unsafe {
+            DwmSetWindowAttribute(
+                self.hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                (&dark as *const i32).cast(),
+                size_of::<i32>() as u32,
+            );
+        }
+    }
+    fn update_palette(&mut self) {
+        let palette = Palette::new(self.settings.theme, self.settings.accent);
+        if palette != self.palette {
+            self.field_brush = FieldBrush::new(palette.field);
+            self.palette = palette;
+            self.update_caption_theme();
+            self.refresh();
+        }
+    }
+    fn set_appearance(&mut self, theme: Theme, accent: Accent) {
+        if self.settings.theme == theme && self.settings.accent == accent {
+            return;
+        }
+        let settings = Settings {
+            theme,
+            accent,
+            ..self.settings.clone()
+        };
+        match settings.save() {
+            Ok(()) => {
+                self.settings = settings;
+                self.update_palette();
+                self.status("Đã lưu giao diện.", NoticeTone::Success);
+            }
+            Err(err) => self.status(
+                format!("Không lưu được giao diện. {err}"),
+                NoticeTone::Error,
+            ),
+        }
     }
     fn create(&mut self, id: u16, class: &str, label: &str, styles: u32) -> Result<()> {
         let hwnd = unsafe {
@@ -328,7 +464,8 @@ impl Ui {
     fn init(&mut self) -> Result<()> {
         let button = BS_OWNERDRAW as u32 | WS_TABSTOP;
         let edit = WS_BORDER | ES_AUTOHSCROLL as u32 | WS_TABSTOP;
-        let combo = (CBS_DROPDOWNLIST | CBS_HASSTRINGS | CBS_NOINTEGRALHEIGHT) as u32
+        let combo = (CBS_DROPDOWNLIST | CBS_HASSTRINGS | CBS_NOINTEGRALHEIGHT | CBS_OWNERDRAWFIXED)
+            as u32
             | WS_VSCROLL
             | WS_TABSTOP;
         for (id, label) in [
@@ -337,7 +474,7 @@ impl Ui {
             (TAB_SETTINGS, "Cài đặt"),
             (CHOOSE_TARGET, "Chọn thư mục…"),
             (APPLY, "Áp dụng icon"),
-            (RESTORE, "Khôi phục icon gốc"),
+            (RESTORE, "Khôi phục gốc"),
             (DEFAULT, "Trả về mặc định"),
             (REFRESH, "Làm mới icon"),
             (CHOOSE_ICON_PATH, "Đổi thư mục…"),
@@ -352,6 +489,12 @@ impl Ui {
             (NEXT, "Trang sau"),
         ] {
             self.create(id, "BUTTON", label, button)?;
+        }
+        for (index, (_, label)) in Theme::OPTIONS.into_iter().enumerate() {
+            self.create(THEME_FIRST + index as u16, "BUTTON", label, button)?;
+        }
+        for (index, (_, label)) in Accent::OPTIONS.into_iter().enumerate() {
+            self.create(ACCENT_FIRST + index as u16, "BUTTON", label, button)?;
         }
         self.create(TARGET, "EDIT", "", edit | ES_READONLY as u32)?;
         self.create(ICON_PATH, "EDIT", "", edit | ES_READONLY as u32)?;
@@ -376,6 +519,7 @@ impl Ui {
         self.fill_combo(STICKER, library::STICKERS.iter().map(|(name, _)| *name), 0);
         self.update_addresses();
         self.update_menu();
+        self.update_caption_theme();
         self.layout();
         self.load_standard();
         self.fill_groups();
@@ -449,57 +593,77 @@ impl Ui {
             }
         }
         for (id, x, y, w, h) in [
-            (TAB_MAIN, 20, 66, 107, 35),
-            (TAB_DESIGN, 130, 66, 107, 35),
-            (TAB_SETTINGS, 240, 66, 107, 35),
-            (CHOOSE_TARGET, 32, 156, 154, 32),
-            (TARGET, 32, 222, 154, 24),
-            (APPLY, 32, 438, 154, 34),
-            (RESTORE, 32, 483, 154, 30),
-            (DEFAULT, 32, 520, 154, 30),
-            (REFRESH, 32, 557, 154, 30),
-            (GROUPS, 228, 161, 135, 240),
-            (SEARCH, 372, 161, 234, 28),
-            (PREVIOUS, 529, 555, 33, 29),
-            (NEXT, 572, 555, 33, 29),
-            (ICON_PATH, 36, 187, 394, 30),
-            (CHOOSE_ICON_PATH, 440, 187, 113, 30),
-            (RESCAN, 561, 187, 44, 30),
-            (MENU, 456, 315, 149, 33),
-            (CERTIFICATE, 322, 460, 124, 33),
-            (MODERN_MENU, 456, 460, 149, 33),
-            (COVER, 228, 286, 104, 31),
-            (REMOVE_COVER, 339, 286, 72, 31),
-            (STICKER, 228, 367, 378, 196),
-            (SAVE_DESIGN, 228, 433, 125, 32),
+            (TAB_MAIN, 9, 112, 99, 37),
+            (TAB_DESIGN, 9, 157, 99, 37),
+            (TAB_SETTINGS, 9, 202, 99, 37),
+            (CHOOSE_TARGET, 139, 111, 118, 32),
+            (TARGET, 139, 178, 118, 28),
+            (APPLY, 139, 421, 118, 34),
+            (RESTORE, 139, 468, 118, 32),
+            (DEFAULT, 139, 509, 118, 32),
+            (REFRESH, 139, 550, 118, 32),
+            (GROUPS, 287, 114, 121, 250),
+            (SEARCH, 416, 114, 198, 29),
+            (PREVIOUS, 541, 550, 32, 30),
+            (NEXT, 582, 550, 32, 30),
+            (ICON_PATH, 146, 272, 272, 30),
+            (CHOOSE_ICON_PATH, 428, 272, 114, 30),
+            (RESCAN, 552, 272, 57, 30),
+            (MENU, 478, 389, 131, 32),
+            (CERTIFICATE, 345, 526, 123, 32),
+            (MODERN_MENU, 478, 526, 131, 32),
+            (COVER, 287, 257, 101, 31),
+            (REMOVE_COVER, 394, 257, 66, 31),
+            (STICKER, 287, 344, 327, 220),
+            (SAVE_DESIGN, 287, 425, 125, 33),
         ] {
             self.move_view(id, x, y, w, h);
+        }
+        for index in 0..Theme::OPTIONS.len() {
+            self.move_view(
+                THEME_FIRST + index as u16,
+                249 + index as i32 * 89,
+                104,
+                82,
+                30,
+            );
+        }
+        for index in 0..Accent::OPTIONS.len() {
+            self.move_view(
+                ACCENT_FIRST + index as u16,
+                249 + index as i32 * 92,
+                148,
+                86,
+                30,
+            );
         }
         unsafe {
             SendMessageW(
                 self.view(GROUPS),
                 CB_SETDROPPEDWIDTH,
-                self.px(275) as WPARAM,
+                self.px(265) as WPARAM,
                 0,
             );
         }
         for id in [GROUPS, STICKER] {
             unsafe {
-                SendMessageW(
-                    self.view(id),
-                    CB_SETITEMHEIGHT,
-                    usize::MAX,
-                    self.px(24) as LPARAM,
-                );
+                for (item, height) in [(usize::MAX, 23), (0, 26)] {
+                    SendMessageW(
+                        self.view(id),
+                        CB_SETITEMHEIGHT,
+                        item,
+                        self.px(height) as LPARAM,
+                    );
+                }
             }
         }
         for slot in 0..PER_PAGE {
-            let x = 228 + (slot % COLS) as i32 * 76;
-            let y = 211 + (slot / COLS) as i32 * 82;
-            self.move_view(GRID + slot as u16, x, y, 72, 75);
+            let x = 287 + (slot % COLS) as i32 * 66;
+            let y = 167 + (slot / COLS) as i32 * 87;
+            self.move_view(GRID + slot as u16, x, y, 62, 82);
         }
-        for idx in 0..library::PALETTE.len() {
-            self.move_view(COLORS + idx as u16, 228 + idx as i32 * 47, 197, 41, 37);
+        for index in 0..library::PALETTE.len() {
+            self.move_view(COLORS + index as u16, 287 + index as i32 * 41, 165, 35, 38);
         }
         self.visibility();
         self.refresh();
@@ -559,6 +723,9 @@ impl Ui {
             MODERN_MENU,
             CERTIFICATE,
         ] {
+            show(id, !workspace);
+        }
+        for id in THEME_FIRST..LAST as u16 {
             show(id, !workspace);
         }
         for index in 0..library::PALETTE.len() {
@@ -665,7 +832,7 @@ impl Ui {
     fn scan(&mut self, announce: bool) {
         self.scans += 1;
         if announce {
-            self.status("Đang quét thư viện icon…", MUTED);
+            self.status("Đang quét thư viện icon…", NoticeTone::Quiet);
         }
         let root = self.settings.icon_directory.clone();
         let serial = self.scans;
@@ -717,6 +884,7 @@ impl Ui {
             Ok(Some(path)) => {
                 let settings = Settings {
                     icon_directory: Some(path),
+                    ..self.settings.clone()
                 };
                 match settings.save() {
                     Ok(()) => {
@@ -724,11 +892,13 @@ impl Ui {
                         self.update_addresses();
                         self.scan(true);
                     }
-                    Err(err) => self.status(format!("Không lưu được thư viện. {err}"), ERROR),
+                    Err(err) => {
+                        self.status(format!("Không lưu được thư viện. {err}"), NoticeTone::Error)
+                    }
                 }
             }
             Ok(None) => {}
-            Err(err) => self.status(err.to_string(), ERROR),
+            Err(err) => self.status(err.to_string(), NoticeTone::Error),
         }
     }
     fn toggle_menu(&mut self) {
@@ -740,9 +910,12 @@ impl Ui {
                 } else {
                     "Đã gỡ khỏi menu chuột phải."
                 },
-                ACCENT,
+                NoticeTone::Success,
             ),
-            Err(err) => self.status(format!("Không đổi được menu chuột phải. {err}"), ERROR),
+            Err(err) => self.status(
+                format!("Không đổi được menu chuột phải. {err}"),
+                NoticeTone::Error,
+            ),
         }
         self.update_menu();
     }
@@ -823,12 +996,20 @@ impl Ui {
                     if self.has_backup {
                         self.update_folder(Action::Refresh);
                     } else {
-                        self.status("", MUTED);
+                        self.status("", NoticeTone::Quiet);
                     }
                 }
                 Ok(None) => {}
-                Err(err) => self.status(err.to_string(), ERROR),
+                Err(err) => self.status(err.to_string(), NoticeTone::Error),
             },
+            id if (THEME_FIRST..ACCENT_FIRST).contains(&id) => self.set_appearance(
+                Theme::OPTIONS[usize::from(id - THEME_FIRST)].0,
+                self.settings.accent,
+            ),
+            id if (ACCENT_FIRST..LAST as u16).contains(&id) => self.set_appearance(
+                self.settings.theme,
+                Accent::OPTIONS[usize::from(id - ACCENT_FIRST)].0,
+            ),
             CHOOSE_ICON_PATH => self.setting_picker(),
             RESCAN => self.scan(true),
             MENU => self.toggle_menu(),
@@ -836,9 +1017,9 @@ impl Ui {
             CERTIFICATE => match modern::show_certificate(self.hwnd) {
                 Ok(()) => self.status(
                     "Chọn Máy tính cục bộ → Người đáng tin cậy (Trusted People).",
-                    MUTED,
+                    NoticeTone::Quiet,
                 ),
-                Err(err) => self.status(err.to_string(), ERROR),
+                Err(err) => self.status(err.to_string(), NoticeTone::Error),
             },
             COVER => match windows::cover_picker(self.hwnd, self.design.cover.as_deref()) {
                 Ok(Some(path)) => {
@@ -846,7 +1027,7 @@ impl Ui {
                     self.request_design();
                 }
                 Ok(None) => {}
-                Err(err) => self.status(err.to_string(), ERROR),
+                Err(err) => self.status(err.to_string(), NoticeTone::Error),
             },
             REMOVE_COVER => {
                 self.design.cover = None;
@@ -862,10 +1043,12 @@ impl Ui {
                                     "Đã lưu {} vào bộ Mẫu đã lưu.",
                                     path.file_stem().unwrap_or_default().to_string_lossy()
                                 ),
-                                ACCENT,
+                                NoticeTone::Success,
                             );
                         }
-                        Err(err) => self.status(format!("Không lưu được mẫu. {err}"), ERROR),
+                        Err(err) => {
+                            self.status(format!("Không lưu được mẫu. {err}"), NoticeTone::Error)
+                        }
                     }
                 }
             }
@@ -886,7 +1069,7 @@ impl Ui {
                     self.picked = Some(*index);
                     self.load_selected();
                     self.visibility();
-                    self.status("", MUTED);
+                    self.status("", NoticeTone::Quiet);
                 }
             }
             id if (COLORS..COLORS + library::PALETTE.len() as u16).contains(&id) => {
@@ -909,7 +1092,7 @@ impl Ui {
         }
         self.busy = true;
         self.visibility();
-        self.status(action.pending(), MUTED);
+        self.status(action.pending(), NoticeTone::Quiet);
         let tx = self.sender.clone();
         thread::spawn(move || {
             let result = match action {
@@ -937,9 +1120,9 @@ impl Ui {
                     self.fill_groups();
                     self.filter_icons();
                     if let Some(error) = error {
-                        self.status(error, ERROR);
+                        self.status(error, NoticeTone::Error);
                     } else if self.notice.starts_with("Đang quét") {
-                        self.status("Đã cập nhật thư viện icon.", ACCENT);
+                        self.status("Đã cập nhật thư viện icon.", NoticeTone::Success);
                     }
                 }
                 Message::Grid(serial, icons)
@@ -972,7 +1155,7 @@ impl Ui {
                                 .and_then(|raw| Icon::from_resource(&raw, px));
                             self.design_source = Some(source);
                         }
-                        Err(err) => self.status(format!("{err:#}"), ERROR),
+                        Err(err) => self.status(format!("{err:#}"), NoticeTone::Error),
                     }
                     self.visibility();
                     self.refresh();
@@ -997,7 +1180,7 @@ impl Ui {
                                     } else {
                                         "Đã gỡ menu chính của Windows 11."
                                     },
-                                    ACCENT,
+                                    NoticeTone::Success,
                                 );
                             }
                         }
@@ -1005,7 +1188,7 @@ impl Ui {
                             if requested.is_none() {
                                 self.modern_on = None;
                             }
-                            self.status(err.to_string(), ERROR);
+                            self.status(err.to_string(), NoticeTone::Error);
                         }
                     }
                     self.visibility();
@@ -1016,8 +1199,8 @@ impl Ui {
                     self.has_backup = self.target.as_deref().is_some_and(folder::can_restore);
                     self.visibility();
                     match result {
-                        Ok(()) => self.status(action.done(), ACCENT),
-                        Err(err) => self.status(format!("{err:#}"), ERROR),
+                        Ok(()) => self.status(action.done(), NoticeTone::Success),
+                        Err(err) => self.status(format!("{err:#}"), NoticeTone::Error),
                     }
                 }
                 _ => {}
@@ -1078,35 +1261,64 @@ impl Ui {
     fn paint(&self) {
         let mut ps = PAINTSTRUCT::default();
         let dc = unsafe { BeginPaint(self.hwnd, &mut ps) };
-        self.block(dc, self.box_rect(0, 0, WIDTH, HEIGHT), BG, BG, 0);
-        self.block(dc, self.box_rect(0, 0, WIDTH, 104), PAPER, PAPER, 0);
-        self.block(dc, self.box_rect(0, 0, WIDTH, 3), ACCENT, ACCENT, 0);
-        self.block(dc, self.box_rect(0, 103, WIDTH, 1), BORDER, BORDER, 0);
-        unsafe {
-            DrawIconEx(
-                dc,
-                self.px(20),
-                self.px(17),
-                self.logo,
-                self.px(34),
-                self.px(34),
-                0,
-                null_mut(),
-                DI_NORMAL,
-            );
+        let p = self.palette;
+        self.block(
+            dc,
+            self.box_rect(0, 0, WIDTH, HEIGHT),
+            p.canvas,
+            p.canvas,
+            0,
+        );
+        self.block(
+            dc,
+            self.box_rect(0, 0, SIDEBAR, HEIGHT),
+            p.sidebar,
+            p.sidebar,
+            0,
+        );
+        self.block(
+            dc,
+            self.box_rect(SIDEBAR - 1, 0, 1, HEIGHT),
+            p.line,
+            p.line,
+            0,
+        );
+        if let Some(logo) = &self.logo {
+            unsafe {
+                DrawIconEx(
+                    dc,
+                    self.px((SIDEBAR - LOGO_SIZE) / 2),
+                    self.px(20),
+                    logo.0,
+                    self.px(LOGO_SIZE),
+                    self.px(LOGO_SIZE),
+                    0,
+                    null_mut(),
+                    DI_NORMAL,
+                );
+            }
         }
+        self.text(
+            dc,
+            self.box_rect(4, 73, SIDEBAR - 8, 22),
+            "ExtraIconFolder",
+            self.fonts.strong,
+            p.text,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
         self.label(
             dc,
-            (65, 15, 512, 38),
-            "ExtraIconFolder",
+            (132, 15, 490, 37),
+            self.tab.title(),
             self.fonts.title,
-            INK,
+            p.text,
         );
+        self.block(dc, self.box_rect(132, 56, 492, 1), p.line, p.line, 0);
         if self.tab == Tab::Settings {
             self.paint_settings(dc);
         } else {
             self.paint_target(dc);
-            self.block(dc, self.box_rect(214, 120, 406, 478), PAPER, BORDER, 5);
+            self.block(dc, self.box_rect(277, 70, 348, 526), p.surface, p.line, 7);
             if self.tab == Tab::Library {
                 self.paint_library(dc);
             } else {
@@ -1114,19 +1326,18 @@ impl Ui {
             }
         }
         if !self.notice.is_empty() {
-            self.block(
-                dc,
-                self.box_rect(20, 609, 2, 20),
-                self.notice_color,
-                self.notice_color,
-                0,
-            );
+            let color = match self.notice_tone {
+                NoticeTone::Quiet => p.muted,
+                NoticeTone::Success => p.accent,
+                NoticeTone::Error => p.error,
+            };
+            self.block(dc, self.box_rect(132, 609, 2, 20), color, color, 0);
             self.label(
                 dc,
-                (29, 606, 592, 26),
+                (141, 606, 482, 26),
                 &self.notice,
                 self.fonts.small,
-                self.notice_color,
+                color,
             );
         }
         unsafe {
@@ -1134,13 +1345,14 @@ impl Ui {
         }
     }
     fn paint_target(&self, dc: HDC) {
-        self.block(dc, self.box_rect(20, 120, 180, 478), PAPER, BORDER, 5);
+        let p = self.palette;
+        self.block(dc, self.box_rect(129, 70, 139, 526), p.surface, p.line, 7);
         self.label(
             dc,
-            (32, 130, 154, 20),
+            (139, 81, 118, 24),
             "Thư mục đích",
             self.fonts.strong,
-            INK,
+            p.text,
         );
         let target = self.target.as_deref().map(|path| {
             path.file_name()
@@ -1148,13 +1360,19 @@ impl Ui {
         });
         self.label(
             dc,
-            (32, 194, 154, 23),
+            (139, 150, 118, 24),
             target.as_deref().unwrap_or("Chưa chọn thư mục"),
-            self.fonts.normal,
-            INK,
+            self.fonts.small,
+            p.muted,
         );
-        self.block(dc, self.box_rect(32, 258, 154, 162), PREVIEW_BG, BORDER, 4);
-        self.label(dc, (42, 263, 134, 20), "Xem trước", self.fonts.small, MUTED);
+        self.block(dc, self.box_rect(139, 224, 118, 176), p.field, p.line, 5);
+        self.label(
+            dc,
+            (148, 231, 103, 22),
+            "Xem trước",
+            self.fonts.small,
+            p.muted,
+        );
         let current = if self.tab == Tab::Library {
             self.chosen_preview.as_ref()
         } else {
@@ -1164,11 +1382,11 @@ impl Ui {
             unsafe {
                 DrawIconEx(
                     dc,
-                    self.px(56),
-                    self.px(284),
+                    self.px(148),
+                    self.px(256),
                     icon.0,
-                    self.px(105),
-                    self.px(105),
+                    self.px(100),
+                    self.px(100),
                     0,
                     null_mut(),
                     DI_NORMAL,
@@ -1187,34 +1405,36 @@ impl Ui {
         };
         self.text(
             dc,
-            self.box_rect(38, 390, 142, 22),
+            self.box_rect(143, 360, 110, 28),
             caption,
             self.fonts.small,
-            MUTED,
+            p.muted,
             DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_VCENTER,
         );
     }
     fn paint_library(&self, dc: HDC) {
+        let p = self.palette;
+        self.label(dc, (287, 82, 121, 24), "Bộ icon", self.fonts.strong, p.text);
         self.label(
             dc,
-            (228, 130, 378, 22),
-            "Thư viện icon",
+            (416, 82, 198, 24),
+            "Tìm kiếm",
             self.fonts.strong,
-            INK,
+            p.text,
         );
-        self.block(dc, self.box_rect(228, 198, 378, 1), BORDER, BORDER, 0);
+        for y in [153, 536] {
+            self.block(dc, self.box_rect(287, y, 327, 1), p.line, p.line, 0);
+        }
         if self.filtered.is_empty() {
             self.label(
                 dc,
-                (240, 230, 355, 26),
+                (294, 183, 308, 26),
                 "Không tìm thấy icon phù hợp",
                 self.fonts.normal,
-                MUTED,
+                p.muted,
             );
         }
-        let shown = if self.filtered.is_empty() {
-            "0 icon".into()
-        } else if self.filtered.len() <= PER_PAGE {
+        let shown = if self.filtered.len() <= PER_PAGE {
             format!("{} icon", self.filtered.len())
         } else {
             format!(
@@ -1224,99 +1444,125 @@ impl Ui {
                 self.filtered.len()
             )
         };
-        self.label(dc, (228, 552, 272, 34), &shown, self.fonts.small, MUTED);
+        self.label(dc, (287, 549, 220, 32), &shown, self.fonts.small, p.muted);
     }
     fn paint_design(&self, dc: HDC) {
+        let p = self.palette;
         self.label(
             dc,
-            (228, 130, 378, 23),
-            "Tạo icon thư mục",
-            self.fonts.strong,
-            INK,
-        );
-        self.label(
-            dc,
-            (228, 164, 378, 23),
+            (287, 127, 327, 24),
             "Màu thư mục",
-            self.fonts.normal,
-            INK,
+            self.fonts.strong,
+            p.text,
         );
-        self.label(dc, (228, 251, 378, 23), "Ảnh bìa", self.fonts.normal, INK);
-        let cover = self
-            .design
-            .cover
-            .as_ref()
-            .and_then(|path| path.file_name())
-            .map(|name| name.to_string_lossy());
-        if let Some(cover) = cover {
-            self.label(dc, (421, 285, 185, 31), &cover, self.fonts.small, MUTED);
-        }
-        self.label(dc, (228, 334, 378, 23), "Nhãn dán", self.fonts.normal, INK);
-        self.block(dc, self.box_rect(228, 417, 378, 1), BORDER, BORDER, 0);
         self.label(
             dc,
-            (229, 477, 372, 24),
+            (287, 225, 327, 24),
+            "Ảnh bìa",
+            self.fonts.strong,
+            p.text,
+        );
+        let cover = self.design.cover.as_ref().and_then(|path| path.file_name());
+        if let Some(cover) = cover {
+            self.label(
+                dc,
+                (468, 257, 146, 31),
+                &cover.to_string_lossy(),
+                self.fonts.small,
+                p.muted,
+            );
+        }
+        self.label(
+            dc,
+            (287, 311, 327, 24),
+            "Nhãn dán",
+            self.fonts.strong,
+            p.text,
+        );
+        self.block(dc, self.box_rect(287, 402, 327, 1), p.line, p.line, 0);
+        self.label(
+            dc,
+            (287, 472, 327, 24),
             "Mẫu đã lưu xuất hiện trong thư viện icon.",
             self.fonts.small,
-            MUTED,
+            p.muted,
         );
     }
     fn paint_settings(&self, dc: HDC) {
-        self.block(dc, self.box_rect(20, 120, 600, 119), PAPER, BORDER, 5);
+        let p = self.palette;
+        for (y, height) in [(70, 129), (211, 105), (328, 107), (447, 130)] {
+            self.block(dc, self.box_rect(130, y, 495, height), p.surface, p.line, 7);
+        }
         self.label(
             dc,
-            (36, 132, 565, 23),
+            (146, 77, 463, 23),
+            "Giao diện",
+            self.fonts.strong,
+            p.text,
+        );
+        self.label(dc, (146, 104, 96, 30), "Chủ đề", self.fonts.normal, p.muted);
+        self.label(
+            dc,
+            (146, 148, 96, 30),
+            "Màu nhấn",
+            self.fonts.normal,
+            p.muted,
+        );
+
+        self.label(
+            dc,
+            (146, 219, 463, 24),
             "Thư mục icon cá nhân",
             self.fonts.strong,
-            INK,
+            p.text,
         );
         self.label(
             dc,
-            (36, 155, 565, 22),
+            (146, 242, 463, 22),
             "Duyệt .ico, .png và .jpg theo các thư mục con.",
             self.fonts.small,
-            MUTED,
+            p.muted,
         );
-        self.block(dc, self.box_rect(20, 254, 600, 112), PAPER, BORDER, 5);
+
         self.label(
             dc,
-            (36, 268, 565, 23),
+            (146, 336, 463, 24),
             "Menu chuột phải kiểu cũ",
             self.fonts.strong,
-            INK,
+            p.text,
         );
         self.label(
             dc,
-            (36, 290, 565, 23),
+            (146, 359, 463, 22),
             "Trên Windows 11, mở Hiển thị thêm tùy chọn.",
             self.fonts.small,
-            MUTED,
+            p.muted,
         );
         self.label(
             dc,
-            (36, 315, 398, 30),
+            (146, 390, 318, 30),
             if self.menu_on {
                 "Đã thêm ExtraIconFolder"
             } else {
                 "Chưa thêm ExtraIconFolder"
             },
             self.fonts.normal,
-            if self.menu_on { ACCENT } else { MUTED },
+            if self.menu_on { p.accent } else { p.muted },
         );
-        self.block(dc, self.box_rect(20, 382, 600, 129), PAPER, BORDER, 5);
+
         self.label(
             dc,
-            (36, 395, 565, 23),
+            (146, 457, 463, 24),
             "Menu chính của Windows 11",
             self.fonts.strong,
-            INK,
+            p.text,
         );
         self.label(
             dc,
-            (36, 421, 565, 22),
+            (146, 481, 463, 22),
             "Bật lần đầu cần tin cậy chứng chỉ ExtraIconFolder.",
             self.fonts.small,
-            MUTED,
+            p.muted,
         );
         let status = if !self.modern_supported {
             "Dùng trên Windows 11"
@@ -1329,19 +1575,98 @@ impl Ui {
         };
         self.label(
             dc,
-            (36, 460, 275, 33),
+            (146, 526, 193, 32),
             status,
             self.fonts.normal,
             if self.modern_on == Some(true) {
-                ACCENT
+                p.accent
             } else {
-                MUTED
+                p.muted
             },
         );
+    }
+    fn draw_combo(&self, info: &DRAWITEMSTRUCT) {
+        let p = self.palette;
+        let index = info.itemID as usize;
+        let label = match info.CtlID as u16 {
+            GROUPS => self.groups.get(index).map(|group| group.title.as_str()),
+            STICKER => library::STICKERS.get(index).map(|(label, _)| *label),
+            _ => None,
+        };
+        let selection =
+            info.itemState & ODS_SELECTED != 0 && info.itemState & ODS_COMBOBOXEDIT == 0;
+        let fill = if selection { p.tint } else { p.field };
+        self.block(info.hDC, info.rcItem, fill, fill, 0);
+        if let Some(label) = label {
+            let mut rect = info.rcItem;
+            rect.left += self.px(6);
+            rect.right -= self.px(6);
+            self.text(
+                info.hDC,
+                rect,
+                label,
+                self.fonts.normal,
+                p.text,
+                DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+        }
+    }
+    fn draw_tab_icon(&self, dc: HDC, id: u16, top: i32, color: u32) {
+        let line = |points: &[(i32, i32)]| {
+            let points: Vec<_> = points
+                .iter()
+                .map(|&(x, y)| POINT {
+                    x: self.px(11 + x),
+                    y: top + self.px(y),
+                })
+                .collect();
+            unsafe {
+                Polyline(dc, points.as_ptr(), points.len() as i32);
+            }
+        };
+        unsafe {
+            let pen = CreatePen(PS_SOLID as i32, self.px(1).max(1), color_ref(color));
+            let old = SelectObject(dc, pen);
+            match id {
+                TAB_MAIN => line(&[(1, 15), (1, 3), (7, 3), (9, 5), (16, 5), (16, 15), (1, 15)]),
+                TAB_DESIGN => {
+                    line(&[
+                        (6, 12),
+                        (12, 3),
+                        (14, 2),
+                        (16, 4),
+                        (15, 6),
+                        (8, 13),
+                        (6, 12),
+                    ]);
+                    line(&[(6, 12), (3, 12), (2, 16), (6, 16), (8, 13)]);
+                }
+                TAB_SETTINGS => {
+                    for (y, x) in [(4, 6), (9, 11), (14, 7)] {
+                        line(&[(1, y), (x - 2, y)]);
+                        line(&[
+                            (x - 2, y - 2),
+                            (x + 2, y - 2),
+                            (x + 2, y + 2),
+                            (x - 2, y + 2),
+                            (x - 2, y - 2),
+                        ]);
+                        line(&[(x + 2, y), (16, y)]);
+                    }
+                }
+                _ => {}
+            }
+            SelectObject(dc, old);
+            DeleteObject(pen);
+        }
     }
     fn draw_button(&self, info: &DRAWITEMSTRUCT) {
         let id = info.CtlID as u16;
         let dc = info.hDC;
+        let p = self.palette;
+        let tab = matches!(id, TAB_MAIN | TAB_DESIGN | TAB_SETTINGS);
+        let base = if tab { p.sidebar } else { p.surface };
+        self.block(dc, info.rcItem, base, base, 0);
         let mut r = info.rcItem;
         r.right -= 1;
         r.bottom -= 1;
@@ -1357,17 +1682,25 @@ impl Ui {
             self.block(
                 dc,
                 r,
-                if selected || pressed { TINT } else { PAPER },
-                if selected || focused { ACCENT } else { PAPER },
+                if selected || pressed {
+                    p.tint
+                } else {
+                    p.surface
+                },
+                if selected || focused {
+                    p.accent
+                } else {
+                    p.surface
+                },
                 5,
             );
-            let size = self.px(48);
+            let size = self.px(46);
             if let Some(Some(icon)) = self.thumbnails.get(slot) {
                 unsafe {
                     DrawIconEx(
                         dc,
                         (r.right - size) / 2,
-                        self.px(2),
+                        self.px(4),
                         icon.0,
                         size,
                         size,
@@ -1378,9 +1711,9 @@ impl Ui {
                 }
             }
             let label = RECT {
-                left: self.px(4),
-                right: r.right - self.px(4),
-                top: self.px(48),
+                left: self.px(2),
+                right: r.right - self.px(2),
+                top: self.px(50),
                 bottom: r.bottom - self.px(1),
             };
             self.text(
@@ -1388,8 +1721,8 @@ impl Ui {
                 label,
                 &item.name,
                 self.fonts.small,
-                INK,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+                p.text,
+                DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS,
             );
             return;
         }
@@ -1399,8 +1732,12 @@ impl Ui {
             self.block(
                 dc,
                 r,
-                PAPER,
-                if selected || focused { ACCENT } else { BORDER },
+                p.surface,
+                if selected || focused {
+                    p.accent
+                } else {
+                    p.line
+                },
                 4,
             );
             let margin = self.px(5);
@@ -1416,7 +1753,7 @@ impl Ui {
                 let x = (square.left + square.right) / 2;
                 let y = (square.top + square.bottom) / 2;
                 unsafe {
-                    let pen = CreatePen(PS_SOLID as i32, self.px(2).max(1), color_ref(INK));
+                    let pen = CreatePen(PS_SOLID as i32, self.px(2).max(1), color_ref(0x192d32));
                     let old = SelectObject(dc, pen);
                     MoveToEx(dc, x - self.px(6), y, null_mut());
                     LineTo(dc, x - self.px(2), y + self.px(4));
@@ -1427,14 +1764,14 @@ impl Ui {
             }
             return;
         }
-        let (label, primary, active_tab) = match id {
+        let (label, primary, active) = match id {
             TAB_MAIN => ("Thư viện", false, self.tab == Tab::Library),
             TAB_DESIGN => ("Tùy biến", false, self.tab == Tab::Design),
             TAB_SETTINGS => ("Cài đặt", false, self.tab == Tab::Settings),
             CHOOSE_TARGET => ("Chọn thư mục…", false, false),
             CHOOSE_ICON_PATH => ("Đổi thư mục…", false, false),
             APPLY => ("Áp dụng icon", true, false),
-            RESTORE => ("Khôi phục icon gốc", false, false),
+            RESTORE => ("Khôi phục gốc", false, false),
             DEFAULT => ("Trả về mặc định", false, false),
             REFRESH => ("Làm mới icon", false, false),
             PREVIOUS => ("‹", false, false),
@@ -1442,62 +1779,94 @@ impl Ui {
             COVER => ("Chọn ảnh…", false, false),
             REMOVE_COVER => ("Bỏ ảnh", false, false),
             SAVE_DESIGN => ("Lưu mẫu", true, false),
-            RESCAN => ("Quét", false, false),
+            RESCAN => ("Quét lại", false, false),
             MENU if self.menu_on => ("Gỡ khỏi menu", false, false),
             MENU => ("Thêm vào menu", true, false),
             MODERN_MENU if self.modern_on == Some(true) => ("Gỡ menu chính", false, false),
             MODERN_MENU => ("Bật menu chính", true, false),
             CERTIFICATE => ("Chứng chỉ…", false, false),
+            id if (THEME_FIRST..ACCENT_FIRST).contains(&id) => {
+                let (theme, label) = Theme::OPTIONS[usize::from(id - THEME_FIRST)];
+                (label, false, self.settings.theme == theme)
+            }
+            id if (ACCENT_FIRST..LAST as u16).contains(&id) => {
+                let (accent, label) = Accent::OPTIONS[usize::from(id - ACCENT_FIRST)];
+                (label, false, self.settings.accent == accent)
+            }
             _ => return,
         };
-        let tab = matches!(id, TAB_MAIN | TAB_DESIGN | TAB_SETTINGS);
         let fill = if disabled {
-            BG
+            p.canvas
         } else if primary {
-            if pressed { FOCUS } else { ACCENT }
-        } else if active_tab || pressed {
-            TINT
+            if pressed { p.pressed } else { p.accent }
+        } else if active || pressed {
+            p.tint
         } else {
-            PAPER
+            base
         };
-        let border = if focused {
-            ACCENT
+        let border = if focused || active && !tab {
+            p.accent
         } else if tab || primary && !disabled {
             fill
         } else {
-            BORDER
+            p.line
         };
         self.block(dc, r, fill, border, 4);
-        if active_tab {
+        if tab && active {
+            let rail = RECT {
+                left: self.px(1),
+                top: self.px(8),
+                right: self.px(4),
+                bottom: r.bottom - self.px(7),
+            };
+            self.block(dc, rail, p.accent, p.accent, 4);
+        }
+        let color = if disabled {
+            p.muted
+        } else if primary {
+            p.on_accent
+        } else if active {
+            p.accent
+        } else {
+            p.text
+        };
+        let mut label_rect = r;
+        let mut alignment = DT_CENTER;
+        if tab {
+            self.draw_tab_icon(dc, id, (r.bottom - self.px(17)) / 2, color);
+            label_rect.left += self.px(35);
+            alignment = DT_LEFT;
+        } else if (ACCENT_FIRST..LAST as u16).contains(&id) {
+            let accent = Accent::OPTIONS[usize::from(id - ACCENT_FIRST)].0;
+            let swatch = p.swatch(accent);
+            let top = (r.bottom - self.px(10)) / 2;
             self.block(
                 dc,
                 RECT {
-                    left: self.px(4),
-                    top: r.bottom - self.px(3),
-                    right: r.right - self.px(3),
-                    bottom: r.bottom,
+                    left: self.px(7),
+                    right: self.px(17),
+                    top,
+                    bottom: top + self.px(10),
                 },
-                ACCENT,
-                ACCENT,
-                0,
+                swatch,
+                swatch,
+                6,
             );
+            label_rect.left += self.px(23);
+            alignment = DT_LEFT;
         }
-        let color = if disabled {
-            0x627475
-        } else if primary {
-            PAPER
-        } else if active_tab {
-            FOCUS
+        let font = if (ACCENT_FIRST..LAST as u16).contains(&id) {
+            self.fonts.small
         } else {
-            INK
+            self.fonts.strong
         };
         self.text(
             dc,
-            r,
+            label_rect,
             label,
-            self.fonts.strong,
+            font,
             color,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            alignment | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
     }
 }
@@ -1515,13 +1884,23 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 return 0;
             }
         }
-        WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT => {
-            let dc = w as HDC;
-            unsafe {
-                SetBkMode(dc, OPAQUE as i32);
-                SetBkColor(dc, color_ref(PAPER));
-                SetTextColor(dc, color_ref(INK));
-                return GetStockObject(WHITE_BRUSH) as LRESULT;
+        WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
+            if let Some(state) = current(hwnd).and_then(|ui| ui.try_borrow().ok()) {
+                let dc = w as HDC;
+                let p = state.palette;
+                unsafe {
+                    SetBkMode(dc, OPAQUE as i32);
+                    SetBkColor(dc, color_ref(p.field));
+                    SetTextColor(dc, color_ref(p.text));
+                }
+                return state.field_brush.0 as LRESULT;
+            }
+        }
+        WM_MEASUREITEM if matches!(w as u16, GROUPS | STICKER) => {
+            if let Some(info) = unsafe { (l as *mut MEASUREITEMSTRUCT).as_mut() } {
+                let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+                info.itemHeight = (26 * dpi + 48) / 96;
+                return 1;
             }
         }
         WM_DRAWITEM => {
@@ -1529,8 +1908,19 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             if let (Some(state), Some(info)) =
                 (current(hwnd).and_then(|ui| ui.try_borrow().ok()), info)
             {
-                state.draw_button(info);
+                if matches!(info.CtlID as u16, GROUPS | STICKER) {
+                    state.draw_combo(info);
+                } else {
+                    state.draw_button(info);
+                }
                 return 1;
+            }
+        }
+        WM_SETTINGCHANGE | WM_THEMECHANGED => {
+            if let Some(mut state) = current(hwnd).and_then(|ui| ui.try_borrow_mut().ok()) {
+                if state.settings.theme == Theme::System {
+                    state.update_palette();
+                }
             }
         }
         WM_COMMAND => {
@@ -1549,7 +1939,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             if let Some(mut state) = current(hwnd).and_then(|ui| ui.try_borrow_mut().ok()) {
                 state.dpi = (w & 0xffff) as i32;
                 let dpi = state.dpi;
-                let fonts = std::mem::replace(&mut state.fonts, Fonts::new(dpi));
+                let scaled_fonts = Fonts::new(dpi, state.font_family);
+                let fonts = std::mem::replace(&mut state.fonts, scaled_fonts);
+                state.logo = Icon::application(state.px(LOGO_SIZE));
                 if let Some(rect) = unsafe { (l as *const RECT).as_ref() } {
                     unsafe {
                         SetWindowPos(
@@ -1618,6 +2010,7 @@ pub fn run(target: Option<PathBuf>) -> Result<()> {
         result
     );
     let _com = Com;
+    let fonts = FontResources::load();
     let class = wide("ExtraIconFolder.Window");
     let title = wide("ExtraIconFolder");
     let hinst = unsafe { GetModuleHandleW(null()) };
@@ -1672,7 +2065,11 @@ pub fn run(target: Option<PathBuf>) -> Result<()> {
     if hwnd.is_null() {
         return Err(std::io::Error::last_os_error()).context("Không tạo được cửa sổ");
     }
-    let ui = Box::into_raw(Box::new(RefCell::new(Ui::new(hwnd, logo, target))));
+    let ui = Box::into_raw(Box::new(RefCell::new(Ui::new(
+        hwnd,
+        target,
+        fonts.family(),
+    ))));
     unsafe {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, ui as isize);
     }

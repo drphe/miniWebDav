@@ -8,7 +8,8 @@ Tải `dist/ExtraIconFolder.exe` từ nhánh GitHub và chạy để cài. Thư 
 
 - **Thư viện** có 24 icon vẽ sẵn. Chọn thư mục đích, bộ icon hoặc thư mục con, tìm theo tên rồi bấm icon để xem trước. Ô tìm kiếm nhận từ khóa tiếng Việt có dấu và không dấu.
 - **Tùy biến** tạo icon từ màu thư mục, ảnh bìa PNG hoặc JPEG và nhãn dán. Bấm **Áp dụng icon** để đổi icon thư mục, hoặc **Lưu mẫu** để dùng lại trong bộ **Mẫu đã lưu**.
-- **Cài đặt** lưu thư mục icon cá nhân, quét lại thư viện và bật hoặc tắt mục chuột phải. Thư viện cá nhân hỗ trợ `.ico`, `.png`, `.jpg` và `.jpeg`.
+- **Cài đặt** có chủ đề **Sáng**, **Tối** và **Hệ thống**, cùng bốn màu nhấn **Xanh ngọc**, **Xanh lam**, **Tím** và **Hổ phách**. Thay đổi áp dụng ngay và được lưu. Mặc định ứng dụng theo chủ đề Windows và dùng màu xanh ngọc.
+- Trong **Cài đặt**, có thể chọn thư mục icon cá nhân, quét lại thư viện và quản lý menu chuột phải. Thư viện cá nhân hỗ trợ `.ico`, `.png`, `.jpg` và `.jpeg`.
 
 Menu **Thay đổi Icon Thư mục** có ba lệnh mở ứng dụng, khôi phục icon gốc và làm mới icon. Kiểu cũ nằm trong **Hiển thị thêm tùy chọn** trên Windows 11.
 
@@ -49,3 +50,5 @@ Khi thay đổi định danh hoặc manifest, đóng gói lại `installer/moder
 ## Tham khảo
 
 Vùng xem trước, thư viện tìm kiếm và cách kết hợp màu, ảnh bìa, nhãn dán tham khảo [trình tùy chỉnh thư mục của FolderIco](https://www.folderico.com/folder-icon-editor). Menu Explorer tham khảo [RightClick-Folder-Icon-Tools](https://github.com/ramdany7/RightClick-Folder-Icon-Tools/tree/32f228cd4a6f0e67602798cf0d39e840a6940b22) và lưới icon tham khảo [Folder Explorer](https://github.com/Cafunw/folder-explorer/tree/fc93e79bdfdb838e99dcea9d201e23b7331836f7). ExtraIconFolder có giao diện Win32 và bộ icon riêng.
+
+Thanh điều hướng bên trái, kiểu chữ Noto Sans và màu xanh ngọc tham khảo TranferIt. Noto Sans được nhúng trong ứng dụng theo [SIL Open Font License](./assets/NotoSans-license.txt). Biểu tượng thư mục và cọ vẽ được biên tập từ ảnh người dùng cung cấp.

@@ -1,6 +1,6 @@
 [package]
 name = "extra-icon-folder"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 
 [[bin]]
@@ -19,6 +19,7 @@ winapi = { version = "0.3.9", features = ["combaseapi", "shobjidl", "shobjidl_co
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
     "Win32_Storage_FileSystem",
     "Win32_Storage_Packaging_Appx",
     "Win32_System_Com",

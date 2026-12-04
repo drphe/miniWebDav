@@ -111,13 +111,9 @@ def sticker(kind, tint):
     return image
 
 
-def folder(palette, mark=None, brand=False):
+def folder(palette, mark=None):
     shadow, mid, light = palette
     image = Image.new("RGBA", (64*S, 64*S))
-    d = ImageDraw.Draw(image)
-    if brand:
-        rounded(d, (1,1,63,63), 12, "#112b2b")
-        rounded(d, (3,3,61,61), 10, "#163c37")
     cast = Image.new("RGBA", image.size)
     rounded(ImageDraw.Draw(cast), (7,16,59,56), 8, "#14233072")
     image.alpha_composite(cast.filter(ImageFilter.GaussianBlur(2*S)))
@@ -170,4 +166,8 @@ for mark, tint in STICKERS.items():
     sticker(mark,tint).save(ROOT/"stickers"/f"{mark}.png")
 for key, name in (("refresh","refresh"),("restore","restore")):
     sticker(key,"#16695d").save(ROOT/f"{name}.ico", sizes=SIZES)
-folder(PALETTE["Xanh ngọc"], "star", brand=True).save(ROOT/"app.ico", sizes=SIZES)
+with Image.open(ROOT / "app.png") as logo:
+    logo.save(ROOT / "app.ico", sizes=[(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)])
+    packaging = ROOT.parent / "installer" / "modern" / "Assets"
+    for name, side in (("StoreLogo", 50), ("Square44", 44), ("Square150", 150)):
+        logo.resize((side, side), Image.Resampling.LANCZOS).save(packaging / f"{name}.png", optimize=True)
