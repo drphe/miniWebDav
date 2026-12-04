@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Xem nội dung file Zip</title>
+    <meta id="themeColorMeta" name="theme-color" content="#F2F2F7">
+    <script>
+        (function() {
+            const isDark = (typeof window.NativeShell !== 'undefined') || window.matchMedia('(prefers-color-scheme: dark)').matches;
+            const metaTheme = document.getElementById('themeColorMeta');
+            if (isDark) {
+                document.documentElement.classList.add('dark-mode');
+                document.documentElement.classList.remove('light-mode');
+                if (metaTheme) metaTheme.setAttribute('content', '#000000');
+            } else {
+                document.documentElement.classList.remove('dark-mode');
+                document.documentElement.classList.add('light-mode');
+                if (metaTheme) metaTheme.setAttribute('content', '#F2F2F7');
+            }
+        })();
+
+    </script>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="icon" href="/icon.ico">
+    <style>
+        :root {
+            --bg-primary: #F2F2F7;
+            --bg-card: #FFFFFF;
+            --bg-nav: rgba(242, 242, 247, 0.85);
+            --text-primary: #1C1C1E;
+            --text-secondary: #3A3A3C;
+            --text-muted: #8E8E93;
+            --border: #E5E5EA;
+            --shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+            --radius: 16px;
+            --transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            --accent-blue: #007AFF;
+            --accent-green: #34C759;
+            --hover-bg: rgba(0, 0, 0, 0.04);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            line-height: 1.5;
+            min-height: 100vh;
+            padding-bottom: 40px;
+        }
+        /* Dark mode variables - sẽ được áp dụng khi có class dark-mode hoặc prefers-color-scheme: dark */
+        /* Xóa body.dark-mode hiện tại và thay thế bằng: */
+html.dark-mode {
+    --bg-primary: #1C1C1E;
+    --bg-card: #2C2C2E;
+    --bg-nav: rgba(28, 28, 30, 0.85);
+    --text-primary: #F2F2F7;
+    --text-secondary: #AEAEB2;
+    --text-muted: #8E8E93;
+    --border: #3A3A3C;
+    --hover-bg: rgba(255, 255, 255, 0.06);
+    --shadow: 0 4px 16px rgba(0, 0, 0, 0.4); /* Thêm shadow tối */
+}
+
+        /* Navbar */
+        .navbar {
+            background: var(--bg-nav);
+            backdrop-filter: saturate(180%) blur(20px);
+            -webkit-backdrop-filter: saturate(180%) blur(20px);
+            border-bottom: 1px solid var(--border);
+            padding: 6px 16px;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+        }
+
+        .nav-left {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 15px;
+            color: var(--accent-blue);
+            padding: 6px 12px;
+            border-radius: 10px;
+            transition: var(--transition);
+        }
+
+        .nav-left:hover {
+            background: var(--hover-bg);
+        }
+
+        .nav-left svg {
+            width: 20px;
+            height: 20px;
+            stroke: currentColor;
+            stroke-width: 2.5;
+        }
+
+        .nav-right {
+            font-size: 13px;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* Container & Cards */
+        .archive-container {
+            max-width: 960px;
+            margin: 24px auto 20px;
+            padding: 0 16px;
+        }
+
+        .archive-header-card {
+            background: var(--bg-card);
+            border-radius: var(--radius);
+            padding: 16px 20px;
+            box-shadow: var(--shadow);
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 16px;
+            border: 1px solid var(--border);
+        }
+
+        .archive-title-group {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .archive-icon {
+            width: 44px;
+            height: 44px;
+            background: linear-gradient(135deg, #007AFF, #5856D6);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            flex-shrink: 0;
+        }
+
+        .archive-icon svg {
+            width: 24px;
+            height: 24px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 2;
+        }
+
+        .archive-title-group h2 {
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin: 0;
+            line-height: 1.3;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 50vw;
+        }
+
+        .archive-meta {
+            font-size: 14px;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 2px;
+        }
+
+        .archive-meta .badge {
+            background: var(--hover-bg);
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-weight: 500;
+            font-size: 12px;
+        }
+
+        /* File List Card */
+        .file-list-card {
+            background: var(--bg-card);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            border: 1px solid var(--border);
+            overflow: hidden;
+        }
+
+        .file-list-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            background: var(--hover-bg);
+        }
+
+        .file-list-header .left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-weight: 600;
+            font-size: 15px;
+        }
+
+        .file-list-header .count-badge {
+            background: var(--bg-primary);
+            padding: 2px 12px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-secondary);
+        }
+
+        .btn-outline-sm {
+            padding: 6px 14px;
+            font-size: 13px;
+            font-weight: 500;
+            border: 1px solid var(--border);
+            background: transparent;
+            border-radius: 8px;
+            cursor: pointer;
+            color: var(--text-secondary);
+            transition: var(--transition);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn-outline-sm:hover {
+            background: var(--hover-bg);
+            border-color: var(--text-muted);
+        }
+
+        /* Table */
+        .table-wrap {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .file-list {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+
+        .file-list th {
+            text-align: left;
+            padding: 14px 16px;
+            font-weight: 600;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            color: var(--text-muted);
+            border-bottom: 1px solid var(--border);
+            background: var(--bg-primary);
+            position: sticky;
+            top: 0;
+        }
+
+        .file-list td {
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border);
+            vertical-align: middle;
+            color: var(--text-primary);
+        }
+
+        .file-list tbody tr {
+            transition: background 0.15s;
+        }
+
+        .file-list tbody tr:hover {
+            background: var(--hover-bg);
+        }
+
+        .file-name-cell {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 120px;
+        }
+
+        .file-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            font-weight: 700;
+            font-size: 11px;
+            text-transform: uppercase;
+        }
+
+        .file-icon.pdf {
+            background: #FFEBEE;
+            color: #C62828;
+        }
+
+        .file-icon.epub {
+            background: #E8F5E9;
+            color: #2E7D32;
+        }
+
+        .file-icon.zip {
+            background: #FFF3E0;
+            color: #E65100;
+        }
+
+        .file-icon.img {
+            background: #E3F2FD;
+            color: #0D47A1;
+        }
+
+        .file-icon.txt {
+            background: #F5F5F5;
+            color: #424242;
+        }
+
+        .file-icon.default {
+            background: var(--hover-bg);
+            color: var(--text-muted);
+        }
+
+        .file-name-text {
+            font-weight: 500;
+            word-break: break-word;
+        }
+
+        .file-size {
+            color: var(--text-secondary);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .file-actions {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+
+        .btn-sm {
+            padding: 6px 14px;
+            font-size: 12px;
+            font-weight: 600;
+            border-radius: 8px;
+            border: none;
+            cursor: pointer;
+            transition: var(--transition);
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
+        }
+
+        .btn-read {
+            background: var(--accent-green);
+            color: white;
+        }
+
+        .btn-read:hover {
+            background: #2DB84D;
+            transform: scale(0.97);
+        }
+
+        .btn-download {
+            background: var(--accent-blue);
+            color: white;
+        }
+
+        .btn-download:hover {
+            background: #0066CC;
+            transform: scale(0.97);
+        }
+
+        .btn-sm svg {
+            width: 14px;
+            height: 14px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 2.5;
+        }
+
+        /* Modal Styles */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease;
+        }
+
+        .modal-overlay.show {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .modal-content {
+            background: var(--bg-card);
+            width: 90%;
+            max-width: 400px;
+            border-radius: 20px;
+            padding: 24px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
+            transform: translateY(20px);
+            transition: transform 0.2s ease;
+            position: relative;
+        }
+
+        .modal-overlay.show .modal-content {
+            transform: translateY(0);
+        }
+
+        .modal-close {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            background: var(--hover-bg);
+            border: none;
+            width: 32px;
+            height: 32px;
+            border-radius: 16px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-secondary);
+            transition: var(--transition);
+        }
+
+        .modal-close:hover {
+            background: #E5E5EA;
+            color: var(--accent-red);
+        }
+
+        .modal-title {
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 20px;
+            padding-right: 30px;
+        }
+
+        .btn-modal-option {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px 16px;
+            background: var(--bg-primary);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            margin-bottom: 10px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-primary);
+            transition: var(--transition);
+            text-align: left;
+        }
+
+        .btn-modal-option:hover {
+            background: var(--hover-bg);
+            border-color: var(--text-muted);
+            transform: translateY(-1px);
+        }
+
+        .btn-modal-option svg {
+            flex-shrink: 0;
+            width: 20px;
+            height: 20px;
+            stroke: currentColor;
+            stroke-width: 2;
+            fill: none;
+        }
+
+        .btn-modal-option.blue {
+            color: var(--accent-blue);
+        }
+
+        .btn-modal-option.green {
+            color: var(--accent-green);
+        }
+
+        @media (max-width: 768px) {
+            .archive-header-card {
+                padding: 18px 16px;
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .archive-title-group h2 {
+                max-width: 80vw !important;
+                font-size: 17px;
+            }
+
+            .archive-icon {
+                width: 38px;
+                height: 38px;
+            }
+
+            .file-list th:nth-child(2),
+            .file-list td:nth-child(2) {
+                display: none;
+            }
+
+            .btn-sm {
+                padding: 5px 10px;
+                font-size: 11px;
+                justify-content: center;
+            }
+
+            .file-name-cell {
+                min-width: 80px;
+                gap: 10px;
+            }
+        }
+
+        @media (max-width: 480px) {
+
+            .file-list th:nth-child(3),
+            .file-list td:nth-child(3) {
+                display: none;
+            }
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg-primary: #1C1C1E;
+                --bg-card: #2C2C2E;
+                --bg-nav: rgba(28, 28, 30, 0.85);
+                --text-primary: #F2F2F7;
+                --text-secondary: #AEAEB2;
+                --text-muted: #8E8E93;
+                --border: #3A3A3C;
+                --hover-bg: rgba(255, 255, 255, 0.06);
+            }
+
+            .modal-close:hover {
+                background: #3A3A3C;
+            }
+
+            .btn-modal-option {
+                background: var(--bg-card);
+            }
+
+            .btn-modal-option:hover {
+                background: #3A3A3C;
+            }
+        }
+
+        /* --- THÊM CSS CHO Ô TÌM KIẾM --- */
+        .file-list-header .actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .search-input {
+            padding: 6px 12px;
+            font-size: 13px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            outline: none;
+            transition: var(--transition);
+            width: 180px;
+        }
+
+        .search-input:focus {
+            border-color: var(--accent-blue);
+            box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.2);
+            background: var(--bg-card);
+        }
+
+        @media (prefers-color-scheme: dark) {
+            .search-input {
+                background: var(--bg-card);
+                color: var(--text-primary);
+            }
+        }
+
+        /* ------------------------------- */
+
+        ::-webkit-scrollbar-track {
+            box-shadow: inset 0 0 0 grey;
+            border-radius: 1px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #ccc;
+            border-radius: 10px
+        }
+
+        ::-webkit-scrollbar {
+            width: 1px;
+            height: 1px;
+            background: transparent;
+        }
+        /* Thêm vào cuối file index.css */
+#offlineOverlay {
+    background: var(--bg-main, #1C1C1E) !important;
+}
+
+html.light-mode #offlineOverlay {
+    background: #F2F2F7 !important;
+}
+
+html.dark-mode #offlineOverlay {
+    background: #1C1C1E !important;
+}
+    </style>
+</head>
+
+<body>
+
+    <nav class="navbar">
+        <div class="nav-left" onclick="window.close() || history.back()">
+            <svg viewBox="0 0 24 24">
+                <path d="M15 18l-6-6 6-6" />
+            </svg>
+            <span>Trở lại</span>
+        </div>
+        <div class="nav-right">
+            <svg viewBox="0 0 24 24">
+                <rect x="2" y="4" width="20" height="16" rx="2" />
+                <path d="M8 12h8M8 16h4" />
+            </svg>
+            ZIP Viewer
+        </div>
+    </nav>
+
+    <div class="archive-container">
+        <div class="archive-header-card" id="archiveHeader">
+            <div class="archive-title-group">
+                <div class="archive-icon">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-3 7h-2V7h2v2zm-4 0h-2V7h2v2zm-4 0H7V7h2v2z" />
+                    </svg>
+                </div>
+                <div>
+                    <h2 id="archiveTitle">Đang phân tích file nén...</h2>
+                    <div class="archive-meta">
+                        <span class="badge" id="fileCount">0 file</span>
+                        <span>•</span>
+                        <span id="totalSize">0 B</span>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <button class="btn-outline-sm" onclick="openDownloadModal()" id="downloadAllBtn">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="7 10 12 15 17 10" />
+                        <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    Tải tất cả
+                </button>
+            </div>
+        </div>
+
+        <div class="file-list-card">
+            <div class="file-list-header">
+                <div class="left">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M4 6h16v12H4z" />
+                        <path d="M8 10h8" />
+                    </svg>
+                    Cấu trúc file nén
+                    <span class="count-badge" id="fileCountBadge">0</span>
+                </div>
+                <div class="actions">
+                    <input type="text" id="searchInput" class="search-input" autocomplete=off placeholder="🔍 Tìm kiếm file..." oninput="filterFiles()">
+                    <button class="btn-outline-sm" onclick="sortFiles()">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                            <path d="M12 5v14M19 12l-7 7-7-7" />
+                        </svg>
+                        Sắp xếp
+                    </button>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table class="file-list">
+                    <thead>
+                        <tr>
+                            <th>Tên file / Thư mục</th>
+                            <th>Định dạng</th>
+                            <th>Kích thước</th>
+                            <th style="text-align:right;">Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody id="fileTableBody">
+                        <tr>
+                            <td colspan="4" style="text-align:center; padding: 40px 0;">Đang tải dữ liệu...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div id="downloadModal" class="modal-overlay">
+        <div class="modal-content">
+            <button class="modal-close" onclick="closeDownloadModal()">
+                <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+            <h3 class="modal-title">Tùy chọn tải xuống</h3>
+
+            <button class="btn-modal-option" onclick="downloadZip()">
+                <svg viewBox="0 0 24 24">
+                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                    <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                    <line x1="12" y1="22.08" x2="12" y2="12"></line>
+                </svg>
+                Tải xuống file Zip gốc
+            </button>
+
+            <button class="btn-modal-option blue" onclick="downloadIndividual()">
+                <svg viewBox="0 0 24 24">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                    <line x1="16" y1="13" x2="8" y2="13"></line>
+                    <line x1="16" y1="17" x2="8" y2="17"></line>
+                    <polyline points="10 9 9 9 8 9"></polyline>
+                </svg>
+                Tải từng file riêng lẻ (Nhiều Tab)
+            </button>
+
+            <button class="btn-modal-option green" onclick="downloadToDirectory()">
+                <svg viewBox="0 0 24 24">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                    <line x1="12" y1="11" x2="12" y2="17"></line>
+                    <polyline points="9 14 12 17 15 14"></polyline>
+                </svg>
+                Lưu giải nén vào Thư mục
+            </button>
+        </div>
+    </div>
+    <script src="../../js/monitor.js?v=1.0"></script>
+    <script>
+const metaTheme = document.getElementById('themeColorMeta');
+const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+function applyTheme(isDark) {
+    if (isDark || typeof window.NativeShell !== 'undefined') {
+        document.documentElement.classList.add('dark-mode');
+        document.documentElement.classList.remove('light-mode');
+        if (metaTheme) metaTheme.setAttribute('content', '#000000');
+    } else {
+        document.documentElement.classList.remove('dark-mode');
+        document.documentElement.classList.add('light-mode');
+        if (metaTheme) metaTheme.setAttribute('content', '#F2F2F7');
+    }
+}
+
+// Khởi chạy lần đầu
+applyTheme(mediaQuery.matches);
+
+        const bookId = '__BOOK_ID__';
+        let fileData = [];
+        let sortAsc = true;
+	const dbtn = document.querySelector("#downloadAllBtn");
+	if(window.NativeShell){
+		dbtn.style.display = "none";
+	}
+        // Trạng thái lưu trữ thư mục đang được mở (Set chứa đường dẫn path)
+        const expandedFolders = new Set();
+        let isFirstLoad = true;
+
+        function getFileIcon(ext) {
+            const map = {
+                'pdf': 'pdf',
+                'epub': 'epub',
+                'zip': 'zip',
+                'rar': 'zip',
+                '7z': 'zip',
+                'png': 'img',
+                'jpg': 'img',
+                'jpeg': 'img',
+                'gif': 'img',
+                'webp': 'img',
+                'svg': 'img',
+                'txt': 'txt',
+                'md': 'txt',
+                'json': 'txt',
+                'html': 'txt'
+            };
+            return map[ext?.toLowerCase()] || 'default';
+        }
+
+        function escapeText(value) {
+            return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+
+        function formatSize(bytes) {
+            if (!bytes || bytes === 0) return '0 B';
+            const units = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(1024));
+            return (bytes / Math.pow(1024, i)).toFixed(i > 0 ? 1 : 0) + ' ' + units[i];
+        }
+
+        // 1. Phân tích Flat Array thành cấu trúc Tree 
+        function buildTree(files) {
+            const root = {
+                name: 'root',
+                type: 'folder',
+                children: Object.create(null),
+                path: ''
+            };
+            files.forEach(file => {
+                const rawPath = file.original_path || file.path || file.filename || '';
+                if (!rawPath) return;
+
+                const isFolderEntry = rawPath.endsWith('/');
+                const cleanPath = rawPath.replace(/\/$/, '');
+                const parts = cleanPath.split('/');
+
+                let current = root;
+                for (let i = 0; i < parts.length - 1; i++) {
+                    const part = parts[i];
+                    if (!current.children[part]) {
+                        current.children[part] = {
+                            name: part,
+                            type: 'folder',
+                            children: Object.create(null),
+                            path: parts.slice(0, i + 1).join('/')
+                        };
+                    }
+                    current = current.children[part];
+                }
+
+                const finalPart = parts[parts.length - 1];
+                if (isFolderEntry) {
+                    if (!current.children[finalPart]) {
+                        current.children[finalPart] = {
+                            name: finalPart,
+                            type: 'folder',
+                            children: Object.create(null),
+                            path: cleanPath
+                        };
+                    }
+                } else {
+                    current.children[finalPart] = {
+                        ...file,
+                        name: finalPart,
+                        type: 'file',
+                        path: rawPath
+                    };
+                }
+            });
+            return root;
+        }
+
+        // Tự động mở tất cả thư mục ở lần Load đầu tiên
+        function initExpandAll(node) {
+            Object.values(node.children).forEach(child => {
+                if (child.type === 'folder') {
+                    expandedFolders.add(child.path);
+                    initExpandAll(child);
+                }
+            });
+        }
+
+        function toggleFolder(path) {
+            if (expandedFolders.has(path)) expandedFolders.delete(path);
+            else expandedFolders.add(path);
+            renderTable(); // Vẽ lại bảng khi Toggle
+        }
+
+        let currentRenderData = []; // Lưu trữ mảng dữ liệu đang hiển thị (sau khi lọc)
+
+        // HÀM MỚI: Xử lý tìm kiếm file
+        function filterFiles() {
+            const query = document.getElementById('searchInput').value.toLowerCase().trim();
+            if (!query) {
+                currentRenderData = [...fileData];
+            } else {
+                currentRenderData = fileData.filter(file => {
+                    const rawPath = file.original_path || file.path || file.filename || '';
+                    return rawPath.toLowerCase().includes(query);
+                });
+            }
+            renderTable(currentRenderData);
+        }
+
+        function renderTable(dataToRender = currentRenderData) {
+            const tbody = document.getElementById('fileTableBody');
+
+            if (!dataToRender || dataToRender.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4"><div style="text-align:center;padding:40px;color:var(--text-muted);">Không tìm thấy file nào phù hợp</div></td></tr>`;
+                return;
+            }
+
+            const tree = buildTree(dataToRender);
+
+            // Tự động mở (expand) toàn bộ thư mục nếu đây là lần load đầu HOẶC đang dùng tính năng tìm kiếm
+            const isSearching = document.getElementById('searchInput').value.trim() !== "";
+            if (isFirstLoad || isSearching) {
+                initExpandAll(tree);
+                isFirstLoad = false;
+            }
+
+            let html = '';
+
+            // Đệ quy vẽ từng dòng Tree
+            function buildHtml(node, depth = 0) {
+                const children = Object.values(node.children).sort((a, b) => {
+                    if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
+                    return sortAsc ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name);
+                });
+
+                children.forEach(child => {
+                    const indent = depth * 24;
+                    if (child.type === 'folder') {
+                        const isExpanded = expandedFolders.has(child.path);
+                        const rotation = isExpanded ? 'rotate(90deg)' : 'rotate(0deg)';
+                        const safePath = escapeText(child.path);
+
+                        html += `
+                            <tr class="folder-row" onclick="toggleFolder(this.dataset.path)" data-path="${safePath}" style="cursor:pointer; background: var(--hover-bg);">
+                                <td colspan="4" style="padding-left: ${16 + indent}px; border-bottom: 1px solid var(--border);">
+                                    <div class="file-name-cell" style="gap: 8px;">
+                                        <svg viewBox="0 0 24 24" width="16" height="16" style="transition: transform 0.2s; transform: ${rotation}; color: var(--text-muted);"><path d="M9 18l6-6-6-6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                        <span style="font-size: 16px;">📁</span>
+                                        <span class="file-name-text" style="font-weight: 600;">${escapeText(child.name)}</span>
+                                    </div>
+                                </td>
+                            </tr>
+                        `;
+                        if (isExpanded) buildHtml(child, depth + 1);
+                    } else {
+                        const ext = child.ext || 'file';
+                        const encodedPath = encodeURIComponent(child.path).replace(/'/g, "%27");
+                        let actions = '';
+                        if (['epub', 'pdf', 'prc', 'mobi', 'azw3'].includes(ext.toLowerCase())) {
+                            actions += `<a href="#" class="btn-sm btn-read" onclick="(async function(e){e.preventDefault();
+						const hasConnection = await ensureServerConnection();
+           					hasConnection ?window.open('/read_archive/${bookId}?filepath=${encodedPath}', '_blank'):
+              							 showToast('⚠️ Không thể đọc sách: Mất kết nối Server', 'warning');
+          					 return false;
+      						 })(event)">
+      					  <svg viewBox="0 0 24 24">
+        				    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+       					     <circle cx="12" cy="12" r="3"/>
+    					    </svg>
+    					    Đọc
+   					 </a>
+				`;
+                        }
+			if(!window.NativeShell){
+                        actions += `<a href="/api/archive/${bookId}/file?filepath=${encodedPath}&action=download" class="btn-sm btn-download"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Tải</a>`;
+			}
+                        html += `
+                            <tr>
+                                <td style="padding-left: ${16 + indent + 24}px;">
+                                    <div class="file-name-cell">
+                                        <span class="file-icon ${getFileIcon(ext)}">${escapeText(ext.slice(0, 3))}</span>
+                                        <span class="file-name-text">${escapeText(child.name)}</span>
+                                    </div>
+                                </td>
+                                <td><span style="font-size:12px;font-weight:500;color:var(--text-muted);text-transform:uppercase;">${escapeText(ext)}</span></td>
+                                <td class="file-size">${child.size || formatSize(child.size_bytes)}</td>
+                                <td><div class="file-actions">${actions}</div></td>
+                            </tr>
+                        `;
+                    }
+                });
+            }
+
+            buildHtml(tree, 0);
+            tbody.innerHTML = html;
+        }
+
+        async function loadArchive() {
+            try {
+                const res = await fetch(`/api/archive/${bookId}/list`);
+                const data = await res.json();
+                if (!data.success) throw new Error(data.message);
+
+                fileData = data.files || [];
+                currentRenderData = [...fileData]; // Cập nhật mảng hiển thị gốc
+
+                document.getElementById('archiveTitle').innerText = data.book_name || '📦 File nén';
+                document.getElementById('fileCount').innerText = fileData.length + ' file';
+                document.getElementById('fileCountBadge').innerText = fileData.length;
+
+                let totalBytes = 0;
+                fileData.forEach(f => totalBytes += (f.size_bytes || 0));
+                document.getElementById('totalSize').innerText = formatSize(totalBytes);
+
+                renderTable(currentRenderData);
+            } catch (err) {
+                document.getElementById('archiveTitle').innerText = '⚠️ Lỗi dữ liệu';
+                document.getElementById('fileTableBody').innerHTML = `<tr><td colspan="4" style="text-align:center;padding:40px;">Lỗi: ${err.message}</td></tr>`;
+            }
+        }
+
+        function sortFiles() {
+            sortAsc = !sortAsc;
+            renderTable(currentRenderData); // Fix lỗi gõ tìm kiếm xong bấm sắp xếp bị reset bảng
+        }
+
+        // ---- MODAL & DOWNLOAD LOGIC ----
+        function openDownloadModal() {
+            document.getElementById('downloadModal').classList.add('show');
+        }
+
+        function closeDownloadModal() {
+            document.getElementById('downloadModal').classList.remove('show');
+        }
+
+        // 1. Tải nguyên file Zip gốc (Bạn có thể cần sửa lại URL endpoint này cho đúng với Backend của bạn)
+        function downloadZip() {
+            closeDownloadModal();
+            window.location.href = `/api/book/${bookId}/download`;
+        }
+
+        // 2. Tải bằng cách tự động mở nhiều tab trình duyệt (Như cũ)
+        function downloadIndividual() {
+            closeDownloadModal();
+            if (!fileData) return;
+            fileData.forEach(file => {
+                const encodedPath = encodeURIComponent(file.original_path || file.path || '');
+                window.open(`/api/archive/${bookId}/file?filepath=${encodedPath}&action=download`, '_blank');
+            });
+        }
+
+        // 3. Sử dụng File System Access API (Tạo cấu trúc thư mục, download ngầm không cần nhảy Tab)
+        async function downloadToDirectory() {
+            closeDownloadModal();
+            if (!window.showDirectoryPicker) {
+                alert("Trình duyệt của bạn không hỗ trợ tính năng chọn Thư mục (Yêu cầu Chrome/Edge trên PC). Vui lòng dùng cách tải thông thường.");
+                return;
+            }
+
+            try {
+                // Xin quyền chọn thư mục
+                const dirHandle = await window.showDirectoryPicker();
+                const btn = document.getElementById('downloadAllBtn');
+                btn.innerHTML = '⏳ Đang tải...';
+                btn.style.pointerEvents = 'none';
+
+                for (const file of fileData) {
+                    const rawPath = file.original_path || file.path || file.filename || '';
+                    if (!rawPath || rawPath.endsWith('/')) continue; // Bỏ qua nếu chỉ là entry thư mục rỗng
+
+                    // Fetch file stream từ Server
+                    const encodedPath = encodeURIComponent(rawPath);
+                    const response = await fetch(`/api/archive/${bookId}/file?filepath=${encodedPath}&action=download`);
+                    if (!response.ok) continue;
+
+                    // Tái tạo cấu trúc thư mục từ path
+                    const parts = rawPath.split('/');
+                    let currentDirHandle = dirHandle;
+
+                    // Tạo các cấp folder
+                    for (let i = 0; i < parts.length - 1; i++) {
+                        currentDirHandle = await currentDirHandle.getDirectoryHandle(parts[i], {
+                            create: true
+                        });
+                    }
+
+                    // Tạo và ghi vào File
+                    const fileName = parts[parts.length - 1];
+                    const fileHandle = await currentDirHandle.getFileHandle(fileName, {
+                        create: true
+                    });
+                    const writable = await fileHandle.createWritable();
+                    await response.body.pipeTo(writable);
+                }
+
+                alert("✅ Đã giải nén và tải xuống thư mục thành công!");
+            } catch (error) {
+                if (error.name !== 'AbortError') { // AbortError là do user ấn Cancel hủy chọn folder
+                    console.error(error);
+                    alert("❌ Lỗi khi lưu: " + error.message);
+                }
+            } finally {
+                const btn = document.getElementById('downloadAllBtn');
+                btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Tải tất cả`;
+                btn.style.pointerEvents = 'auto';
+            }
+        }
+
+        window.onload = loadArchive;
+    </script>
+
+</body>
+
+</html>

@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Đăng nhập Thư viện</title>
+    <link rel="manifest" href="/manifest.json">
+    <meta id="themeColorMeta" name="theme-color" content="#F2F2F7">
+    <script>
+        (function() {
+            const isDark =  window.matchMedia('(prefers-color-scheme: dark)');
+            const metaTheme = document.getElementById('themeColorMeta');
+            if (isDark) {
+                document.documentElement.classList.add('dark-mode');
+                document.documentElement.classList.remove('light-mode');
+                if (metaTheme) metaTheme.setAttribute('content', '#000000');
+            } else {
+                document.documentElement.classList.remove('dark-mode');
+                document.documentElement.classList.add('light-mode');
+                if (metaTheme) metaTheme.setAttribute('content', '#F2F2F7');
+            }
+        })();
+    </script>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="icon" href="/icon.ico">
+    <link rel="mask-icon" href="/logo128x128.png" color="#000000">
+    <link rel="icon" type="image/png" href="/logo128x128.png">
+    <link rel="apple-touch-icon" href="/logo128x128.png">
+
+    <style>
+        /* Cơ bản: sử dụng biến CSS để dễ dàng chuyển đổi */
+        :root {
+            /* Light mode (mặc định) */
+            --primary: #007AFF;
+            --primary-hover: #0056b3;
+            --bg: #F2F2F7;
+            --text: #1C1C1E;
+            --card-bg: #FFFFFF;
+            --border: #E5E5EA;
+            --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.04);
+            --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.08);
+            --input-bg: #F8FAFC;
+            --placeholder-color: #8E8E93;
+            --button-shadow: rgba(0, 122, 255, 0.3);
+            --button-hover-shadow: rgba(0, 122, 255, 0.4);
+            --focus-ring: rgba(0, 122, 255, 0.1);
+        }
+
+        /* Dark mode variables - sẽ được áp dụng khi có class dark-mode hoặc prefers-color-scheme: dark */
+        body.dark-mode {
+            --primary: #0A84FF;
+            --primary-hover: #409CFF;
+            --bg: #000000;
+            --text: #F2F2F7;
+            --card-bg: #1C1C1E;
+            --border: #38383A;
+            --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.2);
+            --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
+            --input-bg: #2C2C2E;
+            --placeholder-color: #8E8E93;
+            --button-shadow: rgba(10, 132, 255, 0.3);
+            --button-hover-shadow: rgba(10, 132, 255, 0.5);
+            --focus-ring: rgba(10, 132, 255, 0.2);
+        }
+
+        /* Áp dụng màu sắc dựa trên biến */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            transition: background 0.25s ease, color 0.25s ease;
+        }
+
+        .login-card {
+            background: var(--card-bg);
+            padding: 40px 32px;
+            border-radius: 28px;
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow-md);
+            text-align: center;
+            max-width: 380px;
+            width: 90%;
+            transition: background 0.25s ease, border-color 0.25s ease, transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .login-card:hover {
+            transform: translateY(-4px);
+            border-color: var(--primary);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+        }
+
+        body.dark-mode .login-card:hover {
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+        }
+
+        .icon {
+            font-size: 56px;
+            margin-bottom: 16px;
+            display: inline-block;
+            filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.05));
+            transition: filter 0.2s;
+        }
+
+        h2 {
+            color: var(--text);
+            margin-bottom: 8px;
+            font-size: 24px;
+            font-weight: 700;
+            letter-spacing: -0.3px;
+        }
+
+        p.subtitle {
+            color: var(--placeholder-color);
+            font-size: 15px;
+            margin-bottom: 28px;
+            font-weight: 400;
+        }
+
+        input {
+            width: 100%;
+            padding: 14px 16px;
+            border: 2px solid var(--border);
+            border-radius: 20px;
+            outline: none;
+            margin-bottom: 20px;
+            font-size: 16px;
+            box-sizing: border-box;
+            text-align: center;
+            color: var(--text);
+            transition: all 0.2s ease;
+            background: var(--input-bg);
+            font-weight: 500;
+        }
+
+        input:focus {
+            border-color: var(--primary);
+            background: var(--card-bg);
+            box-shadow: 0 0 0 4px var(--focus-ring);
+        }
+
+        input::placeholder {
+            color: var(--placeholder-color);
+            font-weight: 400;
+            opacity: 0.8;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px;
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 20px;
+            font-size: 17px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 12px var(--button-shadow);
+        }
+
+        button:hover {
+            background: var(--primary-hover);
+            box-shadow: 0 6px 18px var(--button-hover-shadow);
+            transform: scale(1.02);
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        /* Thêm hiệu ứng nhẹ cho focus */
+        button:focus-visible {
+            outline: 3px solid var(--primary);
+            outline-offset: 2px;
+        }
+
+        /* Responsive nhỏ gọn hơn trên mobile */
+        @media (max-width: 480px) {
+            .login-card {
+                padding: 32px 24px;
+                border-radius: 24px;
+            }
+
+            .icon {
+                font-size: 48px;
+            }
+
+            h2 {
+                font-size: 22px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="login-card">
+        <span class="icon">📚</span>
+        <h2>Thư viện Sách</h2>
+        <p class="subtitle">Vui lòng nhập mật khẩu để truy cập</p>
+        <form action="/set-password" method="post">
+            <input type="password" name="p" autocomplete="current-password" placeholder="Nhập mật khẩu..." required autofocus>
+            <button type="submit">Vào thư viện</button>
+        </form>
+    </div>
+
+    <script>
+        // Lấy các phần tử meta cho theme-color
+        const themeColorMeta = document.getElementById('themeColorMeta');
+
+        // Hàm áp dụng theme dựa trên chế độ dark hay light
+        function applyThemeBasedOnSystem(isDark) {
+            if (isDark) {
+                document.body.classList.add('dark-mode');
+                document.body.classList.remove('light-mode');
+                if (themeColorMeta) {
+                    themeColorMeta.setAttribute('content', '#000000');
+                }
+            } else {
+                document.body.classList.remove('dark-mode');
+                document.body.classList.add('light-mode');
+                if (themeColorMeta) {
+                    themeColorMeta.setAttribute('content', '#F2F2F7');
+                }
+            }
+        }
+
+        // Hàm khởi tạo và lắng nghe sự thay đổi của prefers-color-scheme
+        function initSystemThemeListener() {
+            // Kiểm tra xem trình duyệt có hỗ trợ matchMedia hay không
+            if (window.matchMedia) {
+                const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+                // Hàm xử lý khi thay đổi (sẽ được gọi cả lúc đầu)
+                const handleThemeChange = (e) => {
+                    const isDark = e.matches;
+                    applyThemeBasedOnSystem(isDark);
+                };
+
+                // Lắng nghe sự kiện thay đổi (khi người dùng đổi theme hệ điều hành/trình duyệt)
+                if (mediaQuery.addEventListener) {
+                    mediaQuery.addEventListener('change', handleThemeChange);
+                } else if (mediaQuery.addListener) {
+                    // fallback cho các trình duyệt cũ (Safari cũ, Chrome cũ)
+                    mediaQuery.addListener(handleThemeChange);
+                }
+
+                // Gọi ngay lập tức để set theme ban đầu
+                const isInitiallyDark = mediaQuery.matches;
+                applyThemeBasedOnSystem(isInitiallyDark);
+            } else {
+                // Fallback nếu trình duyệt quá cũ không hỗ trợ prefers-color-scheme: mặc định light mode
+                applyThemeBasedOnSystem(false);
+            }
+        }
+
+        // Chạy ngay lập tức để set đúng theme trước khi render
+        initSystemThemeListener();
+
+        // Bổ sung: Lắng nghe thêm sự kiện load để phòng trường hợp meta tag thay đổi trễ (đảm bảo)
+        window.addEventListener('load', function() {
+            // Kiểm tra lại lần nữa để đồng bộ với hệ thống, nhưng vì initSystemThemeListener đã lắng nghe change rồi,
+            // nhưng nếu có bất kỳ thư viện nào ghi đè, chỉ cần gọi lại một lần nữa.
+            if (window.matchMedia) {
+                const isDarkMode = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                applyThemeBasedOnSystem(isDarkMode);
+            }
+        });
+
+        if (localStorage.getItem('theme')) {
+            // Nếu có key theme cũ, xóa đi để không gây nhiễu, bởi vì phiên bản mới luôn tôn trọng prefers-color-scheme.
+            // Nếu người dùng đã từng set dark/light bằng tay từ trước, nhưng yêu cầu hiện tại là hoàn toàn theo hệ thống,
+            // do đó xóa localStorage để không có sự ưu tiên nào khác.
+            localStorage.removeItem('theme');
+        }
+
+        if (document.body) {
+            // Thêm style động cho autofill backgrounds
+            const style = document.createElement('style');
+            style.textContent = `
+                input:-webkit-autofill,
+                input:-webkit-autofill:hover,
+                input:-webkit-autofill:focus,
+                input:-webkit-autofill:active {
+                    transition: background-color 5000s ease-in-out 0s;
+                    -webkit-text-fill-color: var(--text) !important;
+                    caret-color: var(--text);
+                    background-color: var(--input-bg) !important;
+                    background: var(--input-bg) !important;
+                }
+                body.dark-mode input:-webkit-autofill {
+                    -webkit-box-shadow: 0 0 0 30px var(--input-bg) inset !important;
+                    box-shadow: 0 0 0 30px var(--input-bg) inset !important;
+                }
+                body:not(.dark-mode) input:-webkit-autofill {
+                    -webkit-box-shadow: 0 0 0 30px var(--input-bg) inset !important;
+                    box-shadow: 0 0 0 30px var(--input-bg) inset !important;
+                }
+            `;
+            document.head.appendChild(style);
+        }
+    </script>
+</body>
+
+</html>

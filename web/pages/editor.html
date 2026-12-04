@@ -1,0 +1,2012 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <script>
+        if (window.location.hostname !== 'localhost' && 
+            window.location.hostname !== '127.0.0.1') {
+            window.location.replace('/');
+        }
+    </script>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Thư viện sách v4.3.4</title>
+    <meta id="themeColorMeta" name="theme-color" content="#202020">
+    <script>
+        (function() {
+            const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            const metaTheme = document.getElementById('themeColorMeta');
+            if (isDark) {
+                document.documentElement.classList.add('dark-mode');
+                document.documentElement.classList.remove('light-mode');
+                if (metaTheme) metaTheme.setAttribute('content', '#000000');
+            } else {
+                document.documentElement.classList.remove('dark-mode');
+                document.documentElement.classList.add('light-mode');
+                if (metaTheme) metaTheme.setAttribute('content', '#202020');
+            }
+        })();
+    </script>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="icon" href="/icon.ico">
+    <link rel="mask-icon" href="/logo128x128.png" color="#000000">
+    <link rel="icon" type="image/png" href="/logo128x128.png">
+    <link rel="apple-touch-icon" href="/logo128x128.png">
+    <title>Chỉnh sửa: __NAME__</title>
+    <style>
+        /* === BIẾN MÀU THEO THEME === */
+        :root {
+            --bg: #F2F2F7;
+            --card-bg: #FFFFFF;
+            --text: #1C1C1E;
+            --text-muted: #8E8E93;
+            --border: #C7C7CC;
+            --primary: #007AFF;
+            --primary-hover: #0056b3;
+            --danger: #FF3B30;
+            --success: #34C759;
+            --input-bg: #F9F9F9;
+            --shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+            --header-bg: rgba(255, 255, 255, 0.95);
+            --header-height: 44px;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #000000;
+                --card-bg: #1C1C1E;
+                --text: #F2F2F7;
+                --text-muted: #98989D;
+                --border: #38383A;
+                --input-bg: #2C2C2E;
+                --shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+                --header-bg: rgba(28, 28, 30, 0.95);
+            }
+        }
+
+        /* === RESET & KHÓA CUỘN TOÀN TRANG === */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background: var(--bg);
+            color: var(--text);
+            padding-top: calc(var(--header-height) + 12px);
+            height: 100vh;
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        /* HEADER NHỎ GỌN */
+        .header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: var(--header-height);
+            background: var(--header-bg);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 16px;
+            z-index: 1000;
+            box-shadow: var(--shadow);
+        }
+
+        .header-btn {
+            background: transparent;
+            border: none;
+            color: var(--primary);
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 0;
+        }
+
+        .header-title {
+            font-weight: 600;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            color: var(--text);
+        }
+
+        /* LAYOUT 2 CỘT */
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 0 16px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            height: calc(100vh - var(--header-height) - 24px);
+        }
+
+        /* CẤU TRÚC CARD CỐ ĐỊNH */
+        .card {
+            background: var(--card-bg);
+            border-radius: 6px;
+            box-shadow: var(--shadow);
+            border: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .card-header {
+            padding: 4px 16px;
+            background: var(--card-bg);
+            z-index: 10;
+        }
+
+        .card-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px;
+            background: var(--card-bg);
+        }
+
+        .card-footer {
+            padding: 4px 16px;
+            background: var(--card-bg);
+            z-index: 10;
+        }
+
+        h2 {
+            margin: 0;
+            color: var(--text);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 16px;
+        }
+
+        .hint {
+            font-size: 12px;
+            color: var(--text-muted);
+            display: block;
+            margin-top: 4px;
+            line-height: 1.4;
+        }
+
+        /* === CỘT TRÁI: FORM CHỈNH SỬA === */
+        .form-row {
+            display: flex;
+            align-items: flex-start;
+            margin-bottom: 12px;
+            background: var(--input-bg);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 8px 12px;
+            transition: border-color 0.2s;
+        }
+
+        .form-row:focus-within {
+            border-color: var(--primary);
+        }
+
+        .form-content {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .form-content label {
+            display: block;
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            margin-bottom: 2px;
+        }
+
+        .form-content input,
+        .form-content textarea {
+            width: 100%;
+            border: none;
+            background: transparent;
+            color: var(--text);
+            font-size: 14px;
+            outline: none;
+            padding: 2px 0;
+        }
+
+        .form-content textarea {
+            resize: vertical;
+            min-height: 60px;
+            font-family: inherit;
+        }
+
+        .form-content input[readonly],
+        .form-content textarea[readonly] {
+            opacity: 0.7;
+            cursor: default;
+        }
+
+        .form-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-left: 12px;
+            padding-left: 12px;
+            border-left: 1px solid var(--border);
+            height: 100%;
+        }
+
+        .btn-edit {
+            background: transparent;
+            border: none;
+            color: var(--primary);
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .btn-edit:hover {
+            background: rgba(0, 122, 255, 0.1);
+        }
+
+        .custom-cb {
+            appearance: none;
+            -webkit-appearance: none;
+            width: 18px;
+            height: 18px;
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            background: var(--card-bg);
+            cursor: pointer;
+            position: relative;
+        }
+
+        .custom-cb:checked {
+            background: var(--primary);
+            border-color: var(--primary);
+        }
+
+        .custom-cb:checked::after {
+            content: '';
+            position: absolute;
+            left: 5px;
+            top: 2px;
+            width: 4px;
+            height: 8px;
+            border: solid white;
+            border-width: 0 2px 2px 0;
+            transform: rotate(45deg);
+        }
+
+        .cover-preview {
+            width: 45px;
+            height: 60px;
+            object-fit: cover;
+            border-radius: 3px;
+            border: 1px solid var(--border);
+            background: var(--input-bg);
+            margin-top: 4px;
+        }
+
+        /* NÚT BẤM DƯỚI CÙNG */
+        .action-row {
+            display: flex;
+            gap: 12px;
+            width: 100%;
+        }
+
+        .btn-main {
+            flex: 1;
+            padding: 10px;
+            border-radius: 4px;
+            border: none;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: opacity 0.2s;
+            color: #fff;
+        }
+
+        .btn-main:hover {
+            opacity: 0.9;
+        }
+
+        .btn-save {
+            background: var(--primary);
+        }
+
+        .btn-delete {
+            background: var(--input-bg);
+            color: var(--danger);
+            border: 1px solid var(--border);
+        }
+
+        .btn-delete:hover {
+            background: rgba(255, 59, 48, 0.1);
+        }
+
+        .btn-clear {
+            background: var(--input-bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+        }
+
+        .btn-exec {
+            background: var(--success);
+        }
+
+        /* === CỘT PHẢI: TOOL COPY === */
+        .search-container {
+            position: relative;
+            margin-top: 12px;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 10px 12px 10px 36px;
+            border: 1px solid var(--border);
+            border-bottom: none;
+            border-radius: 4px 4px 0 0;
+            background: var(--input-bg);
+            color: var(--text);
+            font-size: 14px;
+            outline: none;
+        }
+
+        .search-icon {
+            position: absolute;
+            left: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            pointer-events: none;
+        }
+
+        .dropdown-list {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: var(--card-bg);
+            border: 1px solid var(--primary);
+            margin-top: -1px;
+            list-style: none;
+            padding: 0;
+            max-height: 250px;
+            overflow-y: auto;
+            z-index: 100;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            display: none;
+        }
+
+        .dropdown-item {
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--border);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+        }
+
+        .dropdown-item:last-child {
+            border-bottom: none;
+        }
+
+        .dropdown-item:hover {
+            background: var(--input-bg);
+        }
+
+        .right-body {
+            padding: 0 16px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .target-list {
+            border-top: 1px solid var(--border);
+            padding: 0;
+            list-style: none;
+            margin: 0;
+            height: 100%;
+            background: var(--input-bg);
+        }
+
+        .target-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .book-ext {
+            font-size: 10px;
+            font-weight: bold;
+            background: var(--primary);
+            color: white;
+            padding: 2px 4px;
+            border-radius: 3px;
+        }
+
+        .btn-remove {
+            background: transparent;
+            color: var(--danger);
+            border: 1px solid transparent;
+            width: 24px;
+            height: 24px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+
+        .btn-remove:hover {
+            background: rgba(255, 59, 48, 0.1);
+            border-color: rgba(255, 59, 48, 0.3);
+        }
+
+        /* MÀN HÌNH CHỜ (LOADER FULL MÀN) */
+        .fullscreen-loader {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(4px);
+            z-index: 9999;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            font-size: 16px;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        /* RESPONSIVE CHO ĐIỆN THOẠI */
+        @media (max-width: 900px) {
+            body {
+                overflow-y: auto;
+                height: auto;
+            }
+            .container {
+                grid-template-columns: 1fr;
+                height: auto;
+                padding-bottom: 20px;
+            }
+            .card {
+                height: 75vh;
+            }
+        }
+
+        ::-webkit-scrollbar-track {
+            box-shadow: inset 0 0 0 grey;
+            border-radius: 1px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #ccc;
+            border-radius: 10px
+        }
+
+        ::-webkit-scrollbar {
+            width: 1px;
+            height: 1px;
+            background: transparent;
+        }
+
+        /* ===== CUSTOM TOAST NOTIFICATION ===== */
+        .toast-container {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10000;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            pointer-events: none;
+        }
+
+        .toast-msg {
+            background: var(--card-bg);
+            color: var(--text);
+            padding: 12px 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+            font-size: 14px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            pointer-events: auto;
+            border-left: 4px solid var(--primary);
+            animation: toastSlideDown 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        .toast-msg.success {
+            border-left-color: var(--success);
+        }
+
+        .toast-msg.error {
+            border-left-color: var(--danger);
+        }
+
+        .toast-msg.warning {
+            border-left-color: #FF9500;
+        }
+
+        .toast-msg.hide {
+            animation: toastFadeOut 0.3s forwards;
+        }
+
+        @keyframes toastSlideDown {
+            from {
+                opacity: 0;
+                transform: translateY(-50px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes toastFadeOut {
+            from {
+                opacity: 1;
+                transform: translateY(0);
+            }
+            to {
+                opacity: 0;
+                transform: translateY(-20px);
+            }
+        }
+
+        /* ===== CUSTOM CONFIRM MODAL ===== */
+        .confirm-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            z-index: 10001;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.2s;
+            pointer-events: none;
+        }
+
+        .confirm-overlay.show {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .confirm-box {
+            background: var(--card-bg);
+            padding: 24px;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 360px;
+            border: 1px solid var(--border);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            text-align: center;
+            transform: translateY(-20px) scale(0.95);
+            transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .confirm-overlay.show .confirm-box {
+            transform: translateY(0) scale(1);
+        }
+
+        .confirm-msg {
+            margin-bottom: 24px;
+            font-size: 15px;
+            line-height: 1.5;
+            white-space: pre-line;
+            color: var(--text);
+        }
+
+        .confirm-actions {
+            display: flex;
+            gap: 12px;
+        }
+
+        .confirm-btn {
+            flex: 1;
+            padding: 10px;
+            border-radius: 6px;
+            border: none;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+
+        .confirm-btn:hover {
+            opacity: 0.8;
+        }
+
+        .confirm-btn.cancel {
+            background: var(--input-bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+        }
+
+        .confirm-btn.ok {
+            color: #fff;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="globalLoader" class="fullscreen-loader">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation: spin 1s linear infinite;">
+            <line x1="12" y1="2" x2="12" y2="6"></line>
+            <line x1="12" y1="18" x2="12" y2="22"></line>
+            <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line>
+            <line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line>
+            <line x1="2" y1="12" x2="6" y2="12"></line>
+            <line x1="18" y1="12" x2="22" y2="12"></line>
+            <line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line>
+            <line x1="16.24" y1="4.93" x2="19.07" y2="7.76"></line>
+        </svg>
+        <span style="margin-top: 10px;">Đang xử lý...</span>
+    </div>
+    <style>
+        @keyframes spin {
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+    </style>
+
+    <header class="header">
+        <button class="header-btn" onclick="window.close() || history.back()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+            Trở lại
+        </button>
+        <div class="header-title">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+            </svg>
+            Biên tập viên
+        </div>
+    </header>
+
+    <div class="container">
+        <!-- CỘT TRÁI: FORM SỬA -->
+        <div class="card">
+            <div class="card-header">
+                <h2>Chỉnh sửa thông tin</h2>
+                <p class="hint">Nhấn nút bút để sửa nội dung. Tích ô vuông để chọn copy.</p>
+            </div>
+
+            <div class="card-body">
+                <form id="editForm">
+                    <div class="form-row" style="border-color: rgba(255, 59, 48, 0.3);">
+                        <div class="form-content">
+                            <label>Tên tệp vật lý (Filename)</label>
+                            <input type="text" id="inp_filename" name="filename" value="__FILENAME__" readonly required>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn-edit" onclick="toggleEdit('inp_filename')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                                </svg></button>
+                            <input type="checkbox" class="custom-cb copy-cb" value="filename" title="Chọn để sao chép">
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-content">
+                            <label>Tên sách (Title) *</label>
+                            <input type="text" id="inp_title" name="title" value="__NAME__" readonly required>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn-edit" onclick="toggleEdit('inp_title')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                                </svg></button>
+                            <input type="checkbox" class="custom-cb copy-cb" value="title" checked>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-content">
+                            <label>Tác giả (Author)</label>
+                            <input type="text" id="inp_author" name="author" value="__AUTHOR__" readonly>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn-edit" onclick="toggleEdit('inp_author')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                                </svg></button>
+                            <input type="checkbox" class="custom-cb copy-cb" value="author" checked>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-content">
+                            <label>Nhà xuất bản (Publisher)</label>
+                            <input type="text" id="inp_publisher" name="publisher" value="__PUBLISHER__" readonly>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn-edit" onclick="toggleEdit('inp_publisher')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                                </svg></button>
+                            <input type="checkbox" class="custom-cb copy-cb" value="publisher">
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-content">
+                            <label>Năm xuất bản (Date)</label>
+                            <input type="text" id="inp_date" name="publish_date" value="__PUBLISH_DATE__" readonly>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn-edit" onclick="toggleEdit('inp_date')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                                </svg></button>
+                            <input type="checkbox" class="custom-cb copy-cb" value="publish_date">
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-content">
+                            <label>Thể loại (Category)</label>
+                            <input type="text" id="inp_category" name="category" value="__CATEGORY__" readonly>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn-edit" onclick="toggleEdit('inp_category')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                                </svg></button>
+                            <input type="checkbox" class="custom-cb copy-cb" value="category" checked>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-content">
+                            <label>Từ khóa (Keywords)</label>
+                            <input type="text" id="inp_keyword" name="keyword" value="__KEYWORD__" readonly>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn-edit" onclick="toggleEdit('inp_keyword')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                                </svg></button>
+                            <input type="checkbox" class="custom-cb copy-cb" value="keyword" checked>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-content">
+                            <label>Giới thiệu (Description)</label>
+                            <textarea id="inp_desc" name="description" readonly>__DESCRIPTION__</textarea>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn-edit" onclick="toggleEdit('inp_desc')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                                </svg></button>
+                            <input type="checkbox" class="custom-cb copy-cb" value="description" checked>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-content" style="display: flex; gap: 12px;">
+                            <img id="coverPreview" class="cover-preview" src="__COVER_SRC__" alt="Bìa sách">
+                            <div style="flex: 1; align-self: center;">
+                                <label>Ảnh bìa (Cover)</label>
+                                <span class="hint" style="margin-top: 0;">Nhấn nút để đổi ảnh mới.</span>
+                                <input type="file" id="coverInput" name="cover" accept="image/*" style="display:none">
+
+                            </div>
+                        </div>
+                        <div class="form-actions">
+                            <button type="button" class="btn-edit" onclick="document.getElementById('coverInput').click()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path>
+                                </svg></button>
+                            <input type="checkbox" class="custom-cb copy-cb" value="cover" checked>
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Nút bấm đặt cùng 1 hàng, cố định ở dưới -->
+            <div class="card-footer action-row">
+                <button type="button" class="btn-main btn-save" onclick="saveData()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                        <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                        <polyline points="7 3 7 8 15 8"></polyline>
+                    </svg> Lưu Thông Tin
+                </button>
+                <button type="button" class="btn-main btn-delete" onclick="deleteBook()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    </svg> Xóa Sách
+                </button>
+            </div>
+        </div>
+
+        <!-- CỘT PHẢI: TOOL COPY -->
+        <div class="card">
+            <!-- Header dính liền ô tìm kiếm -->
+            <div class="card-header" style="padding-bottom: 0; border-bottom: none;">
+                <h2 style="color: var(--primary);">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    Sao chép hàng loạt
+                </h2>
+                <p class="hint">Chọn sách đích. Các trường có dấu (✓) bên trái sẽ ghi đè lên các sách này.</p>
+
+                <div class="search-container">
+                    <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    <input type="text" class="search-input" id="targetSearchInput" placeholder="Nhập tên sách để tìm..." oninput="handleSearchInput(this.value)" autocomplete="off">
+                    <ul class="dropdown-list" id="targetSearchResults"></ul>
+                </div>
+            </div>
+
+            <!-- Body chứa danh sách -->
+            <div class="card-body right-body">
+                <ul class="target-list" id="selectedTargetsList">
+                    <li style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px;" id="emptyTargetMsg">Danh sách đang trống</li>
+                </ul>
+            </div>
+
+            <!-- Footer cố định chứa 2 nút -->
+            <div class="card-footer action-row">
+                <button type="button" class="btn-main btn-clear" onclick="clearTargets()">
+                    Xóa DS
+                </button>
+                <button type="button" class="btn-main btn-exec" onclick="execCopy()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M5 12l5 5l10 -10"></path>
+                    </svg> Thực hiện
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const CURRENT_BOOK_ID = '__ID__';
+        let selectedTargets = [];
+        let searchTimeout = null;
+        const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+
+        // ===== THAY THẾ TOÀN BỘ PHẦN CODE CŨ BẰNG CODE NÀY =====
+
+        // --- CỘT TRÁI: LOGIC MỞ KHOÁ Ô NHẬP & XỬ LÝ ẢNH ---
+        // Lưu trữ giá trị ban đầu của các trường (CHỈ LƯU 1 LẦN DUY NHẤT KHI LOAD TRANG)
+        const originalValues = {};
+
+        // Hàm khởi tạo giá trị gốc
+        function initOriginalValues() {
+            const fields = {
+                filename: document.getElementById('inp_filename')?.value || '',
+                title: document.getElementById('inp_title')?.value || '',
+                author: document.getElementById('inp_author')?.value || '',
+                publisher: document.getElementById('inp_publisher')?.value || '',
+                date: document.getElementById('inp_date')?.value || '',
+                category: document.getElementById('inp_category')?.value || '',
+                keyword: document.getElementById('inp_keyword')?.value || '',
+                desc: document.getElementById('inp_desc')?.value || '',
+                cover: document.getElementById('coverPreview')?.src || ''
+            };
+
+            // Chỉ gán nếu chưa có giá trị
+            for (const [key, value] of Object.entries(fields)) {
+                if (!originalValues[key]) {
+                    originalValues[key] = value;
+                }
+            }
+        }
+        // --- HỆ THỐNG THÔNG BÁO UI TÙY CHỈNH ---
+        function showToast(message, type = 'info') {
+            let container = document.getElementById('toast-container');
+            if (!container) {
+                container = document.createElement('div');
+                container.id = 'toast-container';
+                container.className = 'toast-container';
+                document.body.appendChild(container);
+            }
+
+            const toast = document.createElement('div');
+            toast.className = `toast-msg ${type}`;
+
+            // Icon SVG thay đổi theo loại trạng thái
+            let icon = '';
+            if (type === 'success') icon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+            else if (type === 'error') icon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--danger)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+            else if (type === 'warning') icon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF9500" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>';
+            else icon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>';
+
+            toast.innerHTML = `${icon} <span>${message}</span>`;
+            container.appendChild(toast);
+
+            // Tự động ẩn sau 3 giây
+            setTimeout(() => {
+                toast.classList.add('hide');
+                toast.addEventListener('animationend', () => toast.remove());
+            }, 5000);
+        }
+
+        // Hàm xác nhận dạng Promise (để thay cho confirm mặc định)
+        function showConfirm(message, okText = 'Đồng ý', isDanger = true) {
+            return new Promise((resolve) => {
+                const overlay = document.createElement('div');
+                overlay.className = 'confirm-overlay';
+
+                const btnColor = isDanger ? 'var(--danger)' : 'var(--primary)';
+
+                overlay.innerHTML = `
+            <div class="confirm-box">
+                <div class="confirm-msg">${message}</div>
+                <div class="confirm-actions">
+                    <button class="confirm-btn cancel">Hủy</button>
+                    <button class="confirm-btn ok" style="background: ${btnColor}">${okText}</button>
+                </div>
+            </div>
+        `;
+                document.body.appendChild(overlay);
+
+                // Kích hoạt animation hiện ra
+                setTimeout(() => overlay.classList.add('show'), 10);
+
+                const close = (result) => {
+                    overlay.classList.remove('show');
+                    setTimeout(() => overlay.remove(), 200);
+                    resolve(result);
+                };
+
+                overlay.querySelector('.cancel').onclick = () => close(false);
+                overlay.querySelector('.ok').onclick = () => close(true);
+            });
+        }
+        // Gọi khởi tạo ngay khi script chạy
+        initOriginalValues();
+
+        // Lưu trạng thái edit của từng trường
+        const editStates = {};
+
+        function toggleEdit(inputId) {
+            const el = document.getElementById(inputId);
+            if (!el) return;
+
+            // Tìm nút bấm - sử dụng cách tìm chính xác hơn
+            const formRow = el.closest('.form-row');
+            const btn = formRow ? formRow.querySelector('.btn-edit') : null;
+            if (!btn) return;
+
+            // Nếu đang ở trạng thái edit -> restore
+            if (editStates[inputId]) {
+                // Lấy giá trị gốc từ originalValues
+                let originalValue = originalValues[inputId];
+
+                // Trường hợp đặc biệt: ảnh bìa
+                if (inputId === 'cover') {
+                    const preview = document.getElementById('coverPreview');
+                    if (preview && originalValues.cover) {
+                        preview.src = originalValues.cover;
+                    }
+                    // Reset file input
+                    const fileInput = document.getElementById('coverInput');
+                    if (fileInput) {
+                        fileInput.value = '';
+                        const dataTransfer = new DataTransfer();
+                        fileInput.files = dataTransfer.files;
+                    }
+                } else {
+                    // Kiểm tra nếu originalValue là undefined hoặc null thì dùng giá trị hiện tại
+                    if (originalValue === undefined || originalValue === null) {
+                        originalValue = el.value;
+                        originalValues[inputId] = originalValue;
+                    }
+                    el.value = originalValue;
+                    el.setAttribute('readonly', 'readonly');
+                }
+
+                editStates[inputId] = false;
+                // Đổi icon về bút chì
+                btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg>`;
+                btn.title = 'Sửa trường này';
+            } else {
+                // Chuyển sang chế độ edit
+                if (inputId === 'cover') {
+                    // Với ảnh, click vào sẽ mở file input
+                    document.getElementById('coverInput')?.click();
+                    return;
+                }
+
+                // Lưu giá trị hiện tại vào originalValues nếu chưa có
+                if (originalValues[inputId] === undefined || originalValues[inputId] === null) {
+                    originalValues[inputId] = el.value;
+                }
+
+                el.removeAttribute('readonly');
+                el.focus();
+                // Đặt con trỏ vào cuối
+                const val = el.value;
+                el.value = '';
+                el.value = val;
+
+                editStates[inputId] = true;
+                // Đổi icon thành restore
+                btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.66V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5.34"></path><polygon points="18 2 22 6 12 16 8 16 8 12 18 2"></polygon></svg>`;
+                btn.title = 'Khôi phục giá trị ban đầu';
+            }
+        }
+
+        function toggleLoading(isLoading) {
+            document.getElementById('globalLoader').style.display = isLoading ? 'flex' : 'none';
+        }
+
+        async function saveData() {
+            const form = document.getElementById('editForm');
+            if (!form.title.value.trim() || !form.filename.value.trim()) {
+                showToast("Tên sách và Tên tệp không được để trống!", "error");
+                return;
+            }
+            toggleLoading(true);
+            try {
+                const res = await fetch('/api/save/' + CURRENT_BOOK_ID, {
+                    method: 'POST',
+                    body: new FormData(form)
+                });
+                const data = await res.json();
+                showToast(data.message, data.success ? "success" : "error");
+                if (data.success) {
+                    setTimeout(() => {
+                        if (data.new_id) window.location.href = '/editor/' + data.new_id;
+                        else window.location.reload();
+                    }, 1000);
+                }
+            } catch (err) {
+                showToast("Lỗi kết nối!", "error");
+            } finally {
+                toggleLoading(false);
+            }
+        }
+        const ctxDelete = document.querySelector('.btn-delete'); // Nút xóa mới
+    // 4. Nút Xóa (CHỈ HIỂN THỊ KHI Ở LOCALHOST)
+    if (ctxDelete && !isLocalhost) {
+            ctxDelete.style.display = 'none';
+    }
+        async function deleteBook() {
+	        if (!isLocalhost) {
+        showToast('Chức năng chỉ khả dụng trên localhost!', 'warning');
+        return;
+    }
+            const confirmed = await showConfirm("⚠️ CẢNH BÁO: Tệp vật lý này sẽ bị XÓA VĨNH VIỄN!\nBạn có chắc chắn muốn xóa?", "Xóa vĩnh viễn", true);
+            if (!confirmed) return;
+
+            toggleLoading(true);
+            try {
+                const res = await fetch('/api/delete/' + CURRENT_BOOK_ID, {
+                    method: 'POST'
+                });
+                const data = await res.json();
+                showToast(data.message, data.success ? "success" : "error");
+                if (data.success) {
+                    setTimeout(() => window.close(), 1000);
+                }
+            } catch (err) {
+                showToast("Lỗi kết nối!", "error");
+            } finally {
+                toggleLoading(false);
+            }
+        }
+
+        async function execCopy() {
+            if (selectedTargets.length === 0) {
+                showToast("Vui lòng tìm và thêm Sách đích bên phải!", "warning");
+                return;
+            }
+
+            const checkboxes = document.querySelectorAll('.copy-cb:checked');
+            const fields = Array.from(checkboxes).map(cb => cb.value);
+
+            if (fields.length === 0) {
+                showToast("Vui lòng tích chọn ít nhất 1 thông tin (cột trái) để copy!", "warning");
+                return;
+            }
+
+            const msg = `⚠️ CHÉP ĐÈ DỮ LIỆU:\nSẽ sao chép [${fields.length}] thông tin lên [${selectedTargets.length}] cuốn sách.\nQuá trình không thể hoàn tác. Tiếp tục?`;
+            const confirmed = await showConfirm(msg, "Tiếp tục", false);
+            if (!confirmed) return;
+
+            toggleLoading(true);
+            try {
+                const res = await fetch('/api/copy_metadata/' + CURRENT_BOOK_ID, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        target_ids: selectedTargets.map(t => t.id),
+                        fields: fields
+                    })
+                });
+                const data = await res.json();
+                showToast(data.message, data.success ? "success" : "error");
+                if (data.success) {
+                    clearTargets();
+                }
+            } catch (e) {
+                showToast("Lỗi kết nối máy chủ!", "error");
+            } finally {
+                toggleLoading(false);
+            }
+        }
+
+        // --- CỘT PHẢI: LOGIC TÌM KIẾM LIVE SỔ XUỐNG ---
+        function handleSearchInput(val) {
+            const q = val.trim();
+            const resList = document.getElementById('targetSearchResults');
+
+            clearTimeout(searchTimeout);
+            if (!q) {
+                resList.style.display = 'none';
+                return;
+            }
+
+            resList.style.display = 'block';
+            resList.innerHTML = '<li class="dropdown-item" style="justify-content: center; color: var(--text-muted); font-size: 13px;">Đang tìm...</li>';
+
+            searchTimeout = setTimeout(async () => {
+                try {
+                    const res = await fetch('/api/books?q=' + encodeURIComponent(q));
+                    const data = await res.json();
+                    resList.innerHTML = '';
+
+                    // Lọc bỏ cuốn sách hiện tại VÀ các cuốn sách đã được chọn vào danh sách đích
+                    const filteredBooks = data.books.filter(b => b.id !== CURRENT_BOOK_ID && !selectedTargets.some(t => t.id === b.id));
+
+                    if (filteredBooks.length === 0) {
+                        resList.innerHTML = '<li class="dropdown-item" style="justify-content: center; color: var(--text-muted); font-size: 13px;">Không tìm thấy sách hoặc sách đã được chọn</li>';
+                        return;
+                    }
+
+                    filteredBooks.forEach(b => {
+                        const li = document.createElement('li');
+                        li.className = 'dropdown-item';
+                        li.innerHTML = `
+                            <span class="book-ext">${b.ext.toUpperCase()}</span>
+                            <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${b.name}</span>
+                        `;
+                        li.onclick = () => {
+                            addTarget(b.id, b.name.replace(/'/g, "\\'"), b.ext);
+                            resList.style.display = 'none';
+                            document.getElementById('targetSearchInput').value = '';
+                        };
+                        resList.appendChild(li);
+                    });
+                } catch (e) {
+                    resList.innerHTML = '<li class="dropdown-item" style="justify-content: center; color: var(--danger); font-size: 13px;">Lỗi kết nối</li>';
+                }
+            }, 300);
+        }
+
+        document.addEventListener('click', function(e) {
+            const searchContainer = document.querySelector('.search-container');
+            if (searchContainer && !searchContainer.contains(e.target)) {
+                document.getElementById('targetSearchResults').style.display = 'none';
+            }
+        });
+
+        // --- CỘT PHẢI: LOGIC CHỌN VÀ THỰC HIỆN COPY ---
+        function addTarget(id, name, ext) {
+            if (selectedTargets.find(t => t.id === id)) return;
+            selectedTargets.push({
+                id,
+                name,
+                ext
+            });
+            renderSelectedTargets();
+        }
+
+        function removeTarget(id) {
+            selectedTargets = selectedTargets.filter(t => t.id !== id);
+            renderSelectedTargets();
+        }
+
+        function clearTargets() {
+            selectedTargets = [];
+            renderSelectedTargets();
+        }
+
+        function renderSelectedTargets() {
+            const list = document.getElementById('selectedTargetsList');
+            if (selectedTargets.length === 0) {
+                list.innerHTML = '<li style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px;" id="emptyTargetMsg">Danh sách đang trống</li>';
+                return;
+            }
+
+            list.innerHTML = '';
+            selectedTargets.forEach(t => {
+                const li = document.createElement('li');
+                li.className = 'target-item';
+                li.innerHTML = `
+                    <div style="flex: 1; display: flex; align-items: center; gap: 8px; overflow: hidden; padding-right: 8px;">
+                        <span class="book-ext">${t.ext.toUpperCase()}</span>
+                        <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px;">${t.name}</span>
+                    </div>
+                    <button type="button" class="btn-remove" onclick="removeTarget('${t.id}')" title="Xóa">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
+                `;
+                list.appendChild(li);
+            });
+        }
+// ===== CROP IMAGE - FIXED VERSION =====
+class ImageCropper {
+    constructor(options = {}) {
+        this.targetWidth = options.width || 186;
+        this.targetHeight = options.height || 295;
+        this.aspectRatio = this.targetWidth / this.targetHeight;
+        this.allowCustomSize = options.allowCustomSize !== undefined ? options.allowCustomSize : true;
+
+        // State
+        this.isDragging = false;
+        this.isResizing = false;
+        this.startX = 0;
+        this.startY = 0;
+        this.startCropX = 0;
+        this.startCropY = 0;
+        this.startCropW = 0;
+        this.startCropH = 0;
+        this.resizeEdge = null;
+
+        this.crop = { x: 0, y: 0, w: 0, h: 0 };
+        this.displayWidth = 0;
+        this.displayHeight = 0;
+        this.isApplying = false;
+        this.isCropped = false;
+
+        // DOM Elements
+        this.overlay = null;
+        this.canvas = null;
+        this.imageData = null;
+
+        this.onCropComplete = options.onCropComplete || null;
+        this.onCancel = options.onCancel || null;
+
+        this.init();
+    }
+
+    init() {
+        // Tạo overlay
+        this.overlay = document.createElement('div');
+        this.overlay.id = 'cropOverlay';
+        this.overlay.style.cssText = `
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0, 0, 0, 0.75);
+            z-index: 99999;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            animation: cropFadeIn 0.3s ease;
+        `;
+
+        // Container chính
+        const container = document.createElement('div');
+        container.id = 'cropContainer';
+        container.style.cssText = `
+            background: var(--card-bg, #1C1C1E);
+            border-radius: 16px;
+            padding: 20px;
+            max-width: 95vw;
+            max-height: 95vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+            min-width: 320px;
+            position: relative;
+            animation: cropScaleIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        `;
+
+        // Tiêu đề
+        const title = document.createElement('div');
+        title.style.cssText = `
+            color: var(--text, #F2F2F7);
+            font-size: 18px;
+            font-weight: 700;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--border, #3A3A3C);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        `;
+        title.innerHTML = `
+            <span>✂️ Cắt ảnh bìa</span>
+            <span style="font-size: 13px; font-weight: 400; color: #8E8E93;">Kéo thả để chọn vùng cắt</span>
+        `;
+        container.appendChild(title);
+
+        // Canvas wrapper
+        const wrapper = document.createElement('div');
+        wrapper.style.cssText = `
+            position: relative;
+            margin: 12px 0;
+            background: #2C2C2E;
+            border-radius: 12px;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 300px;
+            max-height: 55vh;
+            touch-action: none;
+        `;
+
+        this.canvas = document.createElement('canvas');
+        this.canvas.style.cssText = `
+            display: block;
+            max-width: 100%;
+            max-height: 55vh;
+            touch-action: none;
+            cursor: crosshair;
+        `;
+        wrapper.appendChild(this.canvas);
+        container.appendChild(wrapper);
+
+        // Thông tin kích thước
+        const info = document.createElement('div');
+        info.style.cssText = `
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 16px;
+            padding: 8px 0;
+            color: #8E8E93;
+            font-size: 13px;
+            flex-wrap: wrap;
+        `;
+        info.innerHTML = `
+            <span>📐 Kéo thả để cắt ảnh</span>
+            <span id="cropSizeDisplay">0 × 0 px</span>
+        `;
+        container.appendChild(info);
+
+        // Buttons
+        const btnGroup = document.createElement('div');
+        btnGroup.style.cssText = `
+            display: flex;
+            gap: 12px;
+            margin-top: 8px;
+        `;
+
+        const btnCancel = document.createElement('button');
+        btnCancel.style.cssText = `
+            padding: 10px 24px;
+            border: 1px solid #3A3A3C;
+            border-radius: 10px;
+            background: transparent;
+            color: #8E8E93;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            font-family: inherit;
+            flex: 1;
+        `;
+        btnCancel.textContent = '❌ Hủy bỏ';
+        btnCancel.onclick = () => this.cancelCrop();
+        btnGroup.appendChild(btnCancel);
+
+        const btnApply = document.createElement('button');
+        btnApply.id = 'btnApplyCrop';
+        btnApply.style.cssText = `
+            padding: 10px 24px;
+            border: none;
+            border-radius: 10px;
+            background: #007AFF;
+            color: white;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            font-family: inherit;
+            flex: 2;
+        `;
+        btnApply.textContent = '✅ Cắt & Áp dụng';
+        btnApply.onclick = () => this.applyCrop();
+        btnGroup.appendChild(btnApply);
+
+        container.appendChild(btnGroup);
+        this.overlay.appendChild(container);
+        document.body.appendChild(this.overlay);
+
+        // Thêm CSS animations
+        if (!document.getElementById('crop-animations')) {
+            const style = document.createElement('style');
+            style.id = 'crop-animations';
+            style.textContent = `
+                @keyframes cropFadeIn {
+                    from { opacity: 0; }
+                    to { opacity: 1; }
+                }
+                @keyframes cropScaleIn {
+                    from { opacity: 0; transform: scale(0.9) translateY(20px); }
+                    to { opacity: 1; transform: scale(1) translateY(0); }
+                }
+                @keyframes cropFadeOut {
+                    from { opacity: 1; }
+                    to { opacity: 0; }
+                }
+                @keyframes cropScaleOut {
+                    from { opacity: 1; transform: scale(1); }
+                    to { opacity: 0; transform: scale(0.9) translateY(20px); }
+                }
+            `;
+            document.head.appendChild(style);
+        }
+
+        // Bind events
+        this.bindEvents();
+    }
+
+    bindEvents() {
+        // Mouse events
+        this.canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
+        window.addEventListener('mousemove', (e) => this.onMouseMove(e));
+        window.addEventListener('mouseup', () => this.onMouseUp());
+
+        // Touch events
+        this.canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            this.onMouseDown({
+                clientX: touch.clientX,
+                clientY: touch.clientY
+            });
+        }, { passive: false });
+
+        window.addEventListener('touchmove', (e) => {
+            const touch = e.touches[0];
+            this.onMouseMove({
+                clientX: touch.clientX,
+                clientY: touch.clientY
+            });
+        }, { passive: false });
+
+        window.addEventListener('touchend', () => this.onMouseUp(), { passive: false });
+
+        // Keyboard
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && this.overlay.style.display === 'flex') {
+                this.cancelCrop();
+            }
+            if ((e.key === 'Enter' || e.key === ' ') && this.overlay.style.display === 'flex') {
+                this.applyCrop();
+            }
+        });
+
+        // Click outside để đóng - CHỈ ĐÓNG KHI CLICK VÀO OVERLAY (NỀN ĐEN)
+        this.overlay.addEventListener('click', (e) => {
+            if (e.target === this.overlay) {
+                this.cancelCrop();
+            }
+        });
+    }
+
+    show(imageSrc) {
+        this.overlay.style.display = 'flex';
+        this.isApplying = false;
+        this.isCropped = false;
+        // Reset animation
+        this.overlay.style.animation = 'cropFadeIn 0.3s ease';
+        const container = document.getElementById('cropContainer');
+        if (container) {
+            container.style.animation = 'cropScaleIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+        }
+        this.loadImage(imageSrc);
+    }
+
+    hide() {
+        // Chạy animation tắt
+        this.overlay.style.animation = 'cropFadeOut 0.25s ease';
+        const container = document.getElementById('cropContainer');
+        if (container) {
+            container.style.animation = 'cropScaleOut 0.25s ease';
+        }
+        // Ẩn sau khi animation kết thúc
+        setTimeout(() => {
+            this.overlay.style.display = 'none';
+            // Reset animation để lần sau hiển thị lại
+            this.overlay.style.animation = '';
+            if (container) {
+                container.style.animation = '';
+            }
+        }, 280);
+    }
+
+    loadImage(src) {
+        const img = new Image();
+        img.onload = () => {
+            this.imageData = {
+                img: img,
+                width: img.width,
+                height: img.height
+            };
+            this.initCrop();
+            this.drawCanvas();
+        };
+        img.onerror = () => {
+            showToast('Không thể tải ảnh. Vui lòng thử lại với ảnh khác.', 'error');
+            this.cancelCrop();
+        };
+        img.src = src;
+    }
+
+    initCrop() {
+        const canvas = this.canvas;
+        const img = this.imageData.img;
+
+        const maxW = canvas.parentElement.clientWidth - 20;
+        const maxH = canvas.parentElement.clientHeight - 20;
+
+        let displayW = img.width;
+        let displayH = img.height;
+
+        if (displayW > maxW) {
+            displayW = maxW;
+            displayH = (img.height / img.width) * displayW;
+        }
+        if (displayH > maxH) {
+            displayH = maxH;
+            displayW = (img.width / img.height) * displayH;
+        }
+
+        this.displayWidth = displayW;
+        this.displayHeight = displayH;
+
+        canvas.width = displayW;
+        canvas.height = displayH;
+
+        let cropW = displayW * 0.8;
+        let cropH = cropW / this.aspectRatio;
+
+        if (cropH > displayH * 0.8) {
+            cropH = displayH * 0.8;
+            cropW = cropH * this.aspectRatio;
+        }
+
+        this.crop = {
+            x: (displayW - cropW) / 2,
+            y: (displayH - cropH) / 2,
+            w: cropW,
+            h: cropH
+        };
+
+        this.updateCropSizeDisplay();
+    }
+
+    drawCanvas() {
+        if (!this.crop || !this.imageData) return;
+
+        const canvas = this.canvas;
+        const ctx = canvas.getContext('2d');
+        const img = this.imageData.img;
+        const { x, y, w, h } = this.crop;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, this.displayWidth, this.displayHeight);
+
+        // Overlay
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+        ctx.fillRect(0, 0, canvas.width, y);
+        ctx.fillRect(0, y + h, canvas.width, canvas.height - y - h);
+        ctx.fillRect(0, y, x, h);
+        ctx.fillRect(x + w, y, canvas.width - x - w, h);
+
+        // Crop box
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, w, h);
+
+        // Corners
+        const cornerSize = 12;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3;
+
+        ctx.beginPath();
+        ctx.moveTo(x, y + cornerSize);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x + cornerSize, y);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(x + w - cornerSize, y);
+        ctx.lineTo(x + w, y);
+        ctx.lineTo(x + w, y + cornerSize);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(x, y + h - cornerSize);
+        ctx.lineTo(x, y + h);
+        ctx.lineTo(x + cornerSize, y + h);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(x + w - cornerSize, y + h);
+        ctx.lineTo(x + w, y + h);
+        ctx.lineTo(x + w, y + h - cornerSize);
+        ctx.stroke();
+
+        // Size info
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.font = '12px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        const cropWDisplay = Math.round(w / this.displayWidth * this.imageData.width);
+        const cropHDisplay = Math.round(h / this.displayHeight * this.imageData.height);
+        ctx.fillText(`${cropWDisplay} × ${cropHDisplay}`, x + w / 2, y - 8);
+    }
+
+    updateCropSizeDisplay() {
+        const el = document.getElementById('cropSizeDisplay');
+        if (el && this.crop && this.imageData) {
+            const w = Math.round(this.crop.w / this.displayWidth * this.imageData.width);
+            const h = Math.round(this.crop.h / this.displayHeight * this.imageData.height);
+            el.textContent = `${w} × ${h} px`;
+        }
+    }
+
+    onMouseDown(e) {
+        if (!this.crop || this.isApplying) return;
+
+        const rect = this.canvas.getBoundingClientRect();
+        const mouseX = (e.clientX - rect.left) * (this.displayWidth / rect.width);
+        const mouseY = (e.clientY - rect.top) * (this.displayHeight / rect.height);
+
+        const edge = this.getResizeEdge(mouseX, mouseY);
+        if (edge) {
+            this.isResizing = true;
+            this.resizeEdge = edge;
+            this.startX = mouseX;
+            this.startY = mouseY;
+            this.startCropX = this.crop.x;
+            this.startCropY = this.crop.y;
+            this.startCropW = this.crop.w;
+            this.startCropH = this.crop.h;
+            return;
+        }
+
+        if (mouseX >= this.crop.x && mouseX <= this.crop.x + this.crop.w &&
+            mouseY >= this.crop.y && mouseY <= this.crop.y + this.crop.h) {
+            this.isDragging = true;
+            this.startX = mouseX;
+            this.startY = mouseY;
+            this.startCropX = this.crop.x;
+            this.startCropY = this.crop.y;
+        }
+    }
+
+    onMouseMove(e) {
+        if (!this.crop || this.isApplying) return;
+
+        if (!this.isDragging && !this.isResizing) {
+            const rect = this.canvas.getBoundingClientRect();
+            const mouseX = (e.clientX - rect.left) * (this.displayWidth / rect.width);
+            const mouseY = (e.clientY - rect.top) * (this.displayHeight / rect.height);
+            const edge = this.getResizeEdge(mouseX, mouseY);
+            if (edge) {
+                const cursors = {
+                    'tl': 'nwse-resize',
+                    'tr': 'nesw-resize',
+                    'bl': 'nesw-resize',
+                    'br': 'nwse-resize',
+                    't': 'ns-resize',
+                    'b': 'ns-resize',
+                    'l': 'ew-resize',
+                    'r': 'ew-resize'
+                };
+                this.canvas.style.cursor = cursors[edge] || 'crosshair';
+            } else if (mouseX >= this.crop.x && mouseX <= this.crop.x + this.crop.w &&
+                mouseY >= this.crop.y && mouseY <= this.crop.y + this.crop.h) {
+                this.canvas.style.cursor = 'move';
+            } else {
+                this.canvas.style.cursor = 'crosshair';
+            }
+            return;
+        }
+
+        const rect = this.canvas.getBoundingClientRect();
+        const mouseX = Math.max(0, Math.min(this.displayWidth, (e.clientX - rect.left) * (this.displayWidth / rect.width)));
+        const mouseY = Math.max(0, Math.min(this.displayHeight, (e.clientY - rect.top) * (this.displayHeight / rect.height)));
+
+        if (this.isDragging) {
+            const dx = mouseX - this.startX;
+            const dy = mouseY - this.startY;
+            this.crop.x = Math.max(0, Math.min(this.displayWidth - this.crop.w, this.startCropX + dx));
+            this.crop.y = Math.max(0, Math.min(this.displayHeight - this.crop.h, this.startCropY + dy));
+        }
+
+        if (this.isResizing) {
+            this.resizeCrop(mouseX, mouseY);
+        }
+
+        this.drawCanvas();
+        this.updateCropSizeDisplay();
+    }
+
+    onMouseUp() {
+        this.isDragging = false;
+        this.isResizing = false;
+        this.resizeEdge = null;
+    }
+
+    getResizeEdge(mx, my) {
+        if (!this.crop) return null;
+        const { x, y, w, h } = this.crop;
+        const threshold = 12;
+
+        const onLeft = Math.abs(mx - x) < threshold;
+        const onRight = Math.abs(mx - (x + w)) < threshold;
+        const onTop = Math.abs(my - y) < threshold;
+        const onBottom = Math.abs(my - (y + h)) < threshold;
+
+        if (onTop && onLeft) return 'tl';
+        if (onTop && onRight) return 'tr';
+        if (onBottom && onLeft) return 'bl';
+        if (onBottom && onRight) return 'br';
+        if (onTop) return 't';
+        if (onBottom) return 'b';
+        if (onLeft) return 'l';
+        if (onRight) return 'r';
+        return null;
+    }
+
+    resizeCrop(mx, my) {
+        if (!this.crop) return;
+
+        const edge = this.resizeEdge;
+        let { x, y, w, h } = this.crop;
+        const minSize = 20;
+
+        switch (edge) {
+            case 'tl':
+                w = Math.max(minSize, this.startCropW + (this.startCropX - mx));
+                h = w / this.aspectRatio;
+                if (h < minSize) { h = minSize; w = h * this.aspectRatio; }
+                x = Math.max(0, this.startCropX + this.startCropW - w);
+                y = Math.max(0, this.startCropY + this.startCropH - h);
+                break;
+            case 'tr':
+                w = Math.max(minSize, mx - this.startCropX);
+                h = w / this.aspectRatio;
+                if (h < minSize) { h = minSize; w = h * this.aspectRatio; }
+                x = this.startCropX;
+                y = Math.max(0, this.startCropY + this.startCropH - h);
+                break;
+            case 'bl':
+                w = Math.max(minSize, this.startCropX + this.startCropW - mx);
+                h = w / this.aspectRatio;
+                if (h < minSize) { h = minSize; w = h * this.aspectRatio; }
+                x = Math.max(0, this.startCropX + this.startCropW - w);
+                y = this.startCropY;
+                break;
+            case 'br':
+                w = Math.max(minSize, mx - this.startCropX);
+                h = w / this.aspectRatio;
+                if (h < minSize) { h = minSize; w = h * this.aspectRatio; }
+                x = this.startCropX;
+                y = this.startCropY;
+                break;
+            case 't':
+                h = Math.max(minSize, this.startCropH + (this.startCropY - my));
+                w = h * this.aspectRatio;
+                x = Math.max(0, Math.min(this.displayWidth - w, this.startCropX + (this.startCropW - w) / 2));
+                y = Math.max(0, this.startCropY + this.startCropH - h);
+                break;
+            case 'b':
+                h = Math.max(minSize, my - this.startCropY);
+                w = h * this.aspectRatio;
+                x = Math.max(0, Math.min(this.displayWidth - w, this.startCropX + (this.startCropW - w) / 2));
+                y = this.startCropY;
+                break;
+            case 'l':
+                w = Math.max(minSize, this.startCropW + (this.startCropX - mx));
+                h = w / this.aspectRatio;
+                x = Math.max(0, this.startCropX + this.startCropW - w);
+                y = Math.max(0, Math.min(this.displayHeight - h, this.startCropY + (this.startCropH - h) / 2));
+                break;
+            case 'r':
+                w = Math.max(minSize, mx - this.startCropX);
+                h = w / this.aspectRatio;
+                x = this.startCropX;
+                y = Math.max(0, Math.min(this.displayHeight - h, this.startCropY + (this.startCropH - h) / 2));
+                break;
+            default:
+                return;
+        }
+
+        x = Math.max(0, Math.min(this.displayWidth - w, x));
+        y = Math.max(0, Math.min(this.displayHeight - h, y));
+        w = Math.min(w, this.displayWidth - x);
+        h = Math.min(h, this.displayHeight - y);
+
+        this.crop = { x, y, w, h };
+    }
+
+    applyCrop() {
+        if (this.isApplying || !this.crop || !this.imageData) {
+            showToast('Vui lòng chọn vùng cắt trước khi áp dụng.', 'warning');
+            return;
+        }
+
+        this.isApplying = true;
+
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+
+        const outWidth = Math.round(this.crop.w / this.displayWidth * this.imageData.width);
+        const outHeight = Math.round(this.crop.h / this.displayHeight * this.imageData.height);
+
+        canvas.width = outWidth;
+        canvas.height = outHeight;
+
+        const img = this.imageData.img;
+        const cropX = (this.crop.x / this.displayWidth) * img.width;
+        const cropY = (this.crop.y / this.displayHeight) * img.height;
+        const cropW = (this.crop.w / this.displayWidth) * img.width;
+        const cropH = (this.crop.h / this.displayHeight) * img.height;
+
+        ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, outWidth, outHeight);
+
+        canvas.toBlob((blob) => {
+            if (blob) {
+                this.isCropped = true;
+                const file = new File([blob], 'cover_cropped.jpg', { type: 'image/jpeg' });
+                if (this.onCropComplete) {
+                    this.onCropComplete(file, canvas.toDataURL('image/jpeg'));
+                }
+                // ĐÓNG CỬA SỔ CROP NGAY LẬP TỨC (có animation)
+                this.hide();
+                showToast(`✅ Đã cắt ảnh thành công: ${outWidth}x${outHeight}px`, 'success');
+            } else {
+                showToast('Lỗi khi xử lý ảnh. Vui lòng thử lại.', 'error');
+            }
+            this.isApplying = false;
+        }, 'image/jpeg', 0.92);
+    }
+
+    cancelCrop() {
+        // Reset file input khi hủy
+        const fileInput = document.getElementById('coverInput');
+        if (fileInput) {
+            fileInput.value = '';
+        }
+        // Khôi phục ảnh cũ
+        const preview = document.getElementById('coverPreview');
+        if (preview && preview.dataset.originalSrc) {
+            preview.src = preview.dataset.originalSrc;
+        }
+        this.hide();
+        if (this.onCancel) {
+            this.onCancel();
+        }
+    }
+}
+
+// ===== KHỞI TẠO CROPPER =====
+const cropper = new ImageCropper({
+    width: 186,
+    height: 295,
+    allowCustomSize: true,
+    onCropComplete: function(file, dataUrl) {
+        // Cập nhật preview
+        const preview = document.getElementById('coverPreview');
+        if (preview) {
+            preview.src = dataUrl;
+            originalValues.cover = dataUrl;
+            // Xóa data original để không bị restore khi hủy
+            delete preview.dataset.originalSrc;
+        }
+
+        // Tạo File object để gửi lên server
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(file);
+        const fileInput = document.getElementById('coverInput');
+        if (fileInput) {
+            fileInput.files = dataTransfer.files;
+            const event = new Event('change', { bubbles: true });
+            fileInput.dispatchEvent(event);
+        }
+    },
+    onCancel: function() {
+        // Khôi phục ảnh cũ khi hủy
+        const preview = document.getElementById('coverPreview');
+        if (preview && preview.dataset.originalSrc) {
+            preview.src = preview.dataset.originalSrc;
+            delete preview.dataset.originalSrc;
+        }
+        // Reset file input
+        const fileInput = document.getElementById('coverInput');
+        if (fileInput) {
+            fileInput.value = '';
+        }
+    }
+});
+
+// ===== GẮN SỰ KIỆN CHO INPUT FILE =====
+let isProcessingCover = false;
+
+document.getElementById('coverInput')?.addEventListener('change', function(e) {
+    if (isProcessingCover) {
+        e.preventDefault();
+        return;
+    }
+
+    if (e.target.files && e.target.files[0]) {
+        const file = e.target.files[0];
+        isProcessingCover = true;
+
+        const preview = document.getElementById('coverPreview');
+        if (preview && !preview.dataset.originalSrc) {
+            preview.dataset.originalSrc = preview.src;
+        }
+
+        const reader = new FileReader();
+        reader.onload = function(ev) {
+            if (preview) {
+                preview.src = ev.target.result;
+            }
+            cropper.show(ev.target.result);
+            isProcessingCover = false;
+        };
+        reader.onerror = function() {
+            showToast('Không thể đọc file ảnh. Vui lòng thử lại.', 'error');
+            isProcessingCover = false;
+        };
+        reader.readAsDataURL(file);
+    }
+});
+
+// Reset flag khi đóng crop tool (override)
+const originalHide = cropper.hide.bind(cropper);
+cropper.hide = function() {
+    originalHide();
+    isProcessingCover = false;
+};
+</script>
+</body>
+
+</html>

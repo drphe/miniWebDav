@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Đang đọc: __BOOK_TITLE_HTML__</title>
+    <meta id="themeColorMeta" name="theme-color" content="#202020">
+    <script>
+        (function() {
+            try {
+                // 1. Đọc cài đặt màu người dùng đã lưu trước đó (hoặc lấy theo hệ thống)
+                const isSystemDark = (typeof window.NativeShell !== 'undefined') || window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const savedStr = localStorage.getItem('epub_reader_settings');
+                const savedSettings = savedStr ? JSON.parse(savedStr) : null;
+                const theme = savedSettings?.theme || (isSystemDark ? 'dark' : 'light');
+
+                const metaTheme = document.getElementById('themeColorMeta');
+                const htmlEl = document.documentElement;
+
+                // 2. Định nghĩa màu tai thỏ (header) và màu nền (body)
+                let bgColor = '#ffffff';
+                let bodyColor = '#f5f5f7';
+
+                if (theme === 'dark') {
+                    htmlEl.classList.add('dark-mode');
+                    htmlEl.classList.remove('light-mode');
+                    bgColor = '#1c1c1e'; // Đồng bộ với màu header tối
+                    bodyColor = '#0a0a0a';
+                } else if (theme === 'gray') {
+                    htmlEl.classList.add('dark-mode');
+                    htmlEl.classList.remove('light-mode');
+                    bgColor = '#333333';
+                    bodyColor = '#333333';
+                } else if (theme === 'sepia') {
+                    htmlEl.classList.add('light-mode');
+                    htmlEl.classList.remove('dark-mode');
+                    bgColor = '#f4ecd8';
+                    bodyColor = '#f4ecd8';
+                } else { // Light
+                    htmlEl.classList.add('light-mode');
+                    htmlEl.classList.remove('dark-mode');
+                    bgColor = '#ffffff'; // Đồng bộ với màu header sáng
+                    bodyColor = '#f5f5f7';
+                }
+
+                // 3. Ép màu ngay lập tức trước khi HTML kịp render
+                if (metaTheme) metaTheme.setAttribute('content', bgColor);
+                htmlEl.style.backgroundColor = bodyColor;
+            } catch (e) {}
+        })();
+    </script>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="icon" href="/icon.ico">
+    <link rel="mask-icon" href="/logo128x128.png" color="#000000">
+    <link rel="icon" type="image/png" href="/logo128x128.png">
+    <link rel="apple-touch-icon" href="/logo128x128.png">
+
+    <link rel="preload" href="/loading.gif" as="image">
+    <link rel="preload" href="/logo128x128.png" as="image">
+    <link rel="preload" href="/icon.ico" as="image">
+  <script src="../../js/pdf.min.js"></script>
+  <style>
+    :root {
+      /* Theme sáng (mặc định) */
+      --bg-color: #f0f2f5;
+      --text-color: #333;
+      --btn-bg: rgba(255, 255, 255, 0.7);
+      --btn-hover: rgba(255, 255, 255, 0.95);
+      --btn-text: #333;
+      --shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+      --nav-hover: rgba(0, 0, 0, 0.04);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        /* Theme tối (theo hệ thống) */
+        --bg-color: #121212;
+        --text-color: #eee;
+        --btn-bg: rgba(40, 40, 40, 0.7);
+        --btn-hover: rgba(60, 60, 60, 0.95);
+        --btn-text: #eee;
+        --shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+        --nav-hover: rgba(255, 255, 255, 0.05);
+      }
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg-color);
+      color: var(--text-color);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden; /* Prevent body scroll, handle scroll in container */
+      transition: background-color 0.3s;
+    }
+
+    /* Nút quay lại (nổi, bo tròn) */
+    #backBtn {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 1000;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--btn-bg);
+      color: var(--btn-text);
+      border: 1px solid rgba(128, 128, 128, 0.2);
+      box-shadow: var(--shadow);
+      font-size: 20px;
+      cursor: pointer;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+    }
+
+    #backBtn:hover {
+      transform: scale(1.08);
+      background: var(--btn-hover);
+    }
+
+    /* Vùng bấm chuyển trang 2 bên (PC) */
+    .nav-area {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      width: 80px; /* Độ rộng vùng bấm */
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      z-index: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 32px;
+      color: transparent;
+      transition: background 0.3s, color 0.3s;
+    }
+
+    .nav-area:hover {
+      background: var(--nav-hover);
+      color: var(--text-color);
+    }
+
+    .nav-area.left { left: 0; }
+    .nav-area.right { right: 0; }
+
+    /* Thông tin số trang */
+    #pageInfo {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--btn-bg);
+      color: var(--btn-text);
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 14px;
+      font-weight: 500;
+      z-index: 1000;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: var(--shadow);
+      border: 1px solid rgba(128, 128, 128, 0.2);
+      pointer-events: none;
+    }
+
+    /* Container chứa trang sách */
+    #container {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: auto; /* Cho phép cuộn nếu màn hình nhỏ */
+    }
+
+    /* Chế độ cuộn dọc (Mobile) */
+    #container.scroll-mode {
+      flex-direction: column;
+      justify-content: flex-start;
+      padding: 04px 10px 80px 10px; /* Cách header/footer */
+      gap: 16px;
+    }
+
+    /* Bề mặt PDF */
+    .pdf-page {
+      background: white; /* Luôn giữ màu giấy trắng */
+      box-shadow: var(--shadow);
+      max-width: 100%;
+      height: 100%;
+      display: block;
+      border-radius: 4px; /* Bo góc giấy nhẹ nhàng */
+    }
+
+    .page-wrapper {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      width: 100%;
+      max-width: 800px;
+      margin: 0 auto;
+    }
+
+    /* Responsive Mobile */
+    @media (max-width: 768px) {
+      .nav-area {
+        display: none; /* Ẩn nút 2 bên để chuyển sang chế độ cuộn */
+      }
+      #backBtn {
+        top: 12px;
+        left: 12px;
+        width: 40px;
+        height: 40px;
+      }
+      #pageInfo {
+        bottom: 16px;
+        padding: 6px 14px;
+        font-size: 13px;
+      }
+    }
+#backBtn svg {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0; /* Ngăn trình duyệt tự động bóp méo/thu nhỏ SVG */
+  transform: translateZ(0); /* Ép trình duyệt tạo một layer render riêng biệt, khắc phục lỗi mất hình do backdrop-filter */
+}
+  </style>
+</head>
+<body>
+  <div id="app">
+    <button id="backBtn" class="icon-btn back-btn" onclick="window.close() || history.back()" title="Quay lại" aria-label="Quay lại">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M15 6L9 12L15 18" stroke="var(--btn-text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+</button>
+    <button id="prevBtn" class="nav-area left">‹</button>
+    <button id="nextBtn" class="nav-area right">›</button>
+    
+    <div id="pageInfo">Đang tải...</div>
+    
+    <div id="container"></div>
+  </div>
+  
+  <script>
+    let pdfDoc = null;
+    let currentPage = 1;
+    let totalPages = 0;
+    let isMobile = window.innerWidth <= 768;
+    let currentRenderTask = null;
+    let scrollObserver = null;
+
+    const container = document.getElementById('container');
+    const pageInfo = document.getElementById('pageInfo');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const backBtn = document.getElementById('backBtn');
+
+    async function loadPDF() {
+        try {
+            pdfDoc = await pdfjsLib.getDocument({ url: "__BOOK_URL__" }).promise;
+            totalPages = pdfDoc.numPages;
+            updatePageInfo();
+
+            initViewer();
+        } catch (error) {
+            console.error('Error loading PDF:', error);
+            container.innerHTML = `<div style="color:red; margin: auto; padding: 20px; text-align: center; background: rgba(255,255,255,0.8); border-radius: 8px;">Lỗi tải trang PDF: ${error.message}</div>`;
+        }
+    }
+
+    function initViewer() {
+        container.innerHTML = ''; 
+        if (scrollObserver) {
+            scrollObserver.disconnect();
+            scrollObserver = null;
+        }
+
+        if (isMobile) {
+            container.classList.add('scroll-mode');
+            initScrollMode();
+        } else {
+            container.classList.remove('scroll-mode');
+            initSinglePageMode();
+        }
+    }
+
+    // ============================
+    // CHẾ ĐỘ 1 TRANG (PC / TABLET LỚN)
+    // ============================
+    async function initSinglePageMode() {
+        const canvas = document.createElement('canvas');
+        canvas.className = 'pdf-page';
+        container.appendChild(canvas);
+        renderPageSingle(currentPage, canvas);
+    }
+
+    async function renderPageSingle(pageNum, canvas) {
+        if (currentRenderTask) {
+            currentRenderTask.cancel();
+        }
+        try {
+            const page = await pdfDoc.getPage(pageNum);
+            const ctx = canvas.getContext('2d');
+            
+            // Lấy viewport ban đầu để tính tỷ lệ
+            const viewport = page.getViewport({ scale: 1 });
+
+            const containerHeight = container.clientHeight;
+            const containerWidth = container.clientWidth - 160; // Trừ khoảng cách 2 nút 
+            
+            let scale = Math.min(containerWidth / viewport.width, (containerHeight) / viewport.height);
+            if (scale < 0.5) scale = 0.5;
+            if (scale > 3) scale = 3; // Giới hạn zoom max
+
+            const scaledViewport = page.getViewport({ scale });
+            
+            // --- BẮT ĐẦU ĐOẠN SỬA LỖI MỜ CHỮ ---
+            const outputScale = window.devicePixelRatio || 1;
+            
+            canvas.width = Math.floor(scaledViewport.width * outputScale);
+            canvas.height = Math.floor(scaledViewport.height * outputScale);
+            canvas.style.width = Math.floor(scaledViewport.width) + "px";
+            canvas.style.height = Math.floor(scaledViewport.height) + "px";
+
+            const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
+
+            const renderContext = {
+                canvasContext: ctx,
+                transform: transform, // Truyền tỷ lệ vật lý vào đây
+                viewport: scaledViewport
+            };
+            // --- KẾT THÚC ĐOẠN SỬA LỖI ---
+            
+            currentRenderTask = page.render(renderContext);
+            await currentRenderTask.promise;
+            updatePageInfo();
+        } catch (err) {
+            if (err.name !== 'RenderingCancelledException') {
+                console.error('Render lỗi:', err);
+            }
+        }
+    }
+
+    function prevPage() {
+        if (currentPage <= 1 || isMobile) return;
+        currentPage--;
+        renderPageSingle(currentPage, container.querySelector('canvas'));
+    }
+
+    function nextPage() {
+        if (currentPage >= totalPages || isMobile) return;
+        currentPage++;
+        renderPageSingle(currentPage, container.querySelector('canvas'));
+    }
+
+    // ============================
+    // CHẾ ĐỘ CUỘN DỌC (MOBILE)
+    // ============================
+    async function initScrollMode() {
+        // Lấy mẫu trang 1 để tính trước chiều cao ảo (giúp lướt mượt)
+        const samplePage = await pdfDoc.getPage(1);
+        const viewport = samplePage.getViewport({ scale: 1 });
+        const ratio = viewport.height / viewport.width;
+
+        // Chiều rộng khả dụng trên mobile (trừ padding)
+        const availableWidth = container.clientWidth - 20; 
+
+        // Cấu hình theo dõi khi cuộn tới (Intersection Observer)
+        scrollObserver = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    const pageNum = parseInt(entry.target.dataset.page);
+                    renderPageScroll(pageNum, entry.target, availableWidth);
+                    currentPage = pageNum;
+                    updatePageInfo();
+                }
+            });
+        }, { root: container, threshold: 0.1 });
+
+        // Tạo khung rỗng cho toàn bộ các trang để có thanh cuộn chính xác
+        for (let i = 1; i <= totalPages; i++) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'page-wrapper';
+            wrapper.dataset.page = i;
+            wrapper.dataset.rendered = "false";
+            
+            wrapper.style.width = availableWidth + 'px';
+            wrapper.style.height = (availableWidth * ratio) + 'px'; 
+            
+            container.appendChild(wrapper);
+            scrollObserver.observe(wrapper);
+        }
+    }
+
+    async function renderPageScroll(pageNum, wrapper, targetWidth) {
+        if (wrapper.dataset.rendered === "true") return;
+        wrapper.dataset.rendered = "true"; 
+        
+        try {
+            const page = await pdfDoc.getPage(pageNum);
+            const viewport = page.getViewport({ scale: 1 });
+            const scale = targetWidth / viewport.width;
+            const scaledViewport = page.getViewport({ scale });
+
+            const canvas = document.createElement('canvas');
+            canvas.className = 'pdf-page';
+            
+            // --- BẮT ĐẦU ĐOẠN SỬA LỖI MỜ CHỮ ---
+            const outputScale = window.devicePixelRatio || 1;
+            
+            canvas.width = Math.floor(scaledViewport.width * outputScale);
+            canvas.height = Math.floor(scaledViewport.height * outputScale);
+            canvas.style.width = Math.floor(scaledViewport.width) + "px";
+            canvas.style.height = Math.floor(scaledViewport.height) + "px";
+
+            const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
+            // --- KẾT THÚC ĐOẠN SỬA LỖI ---
+            
+            wrapper.innerHTML = ''; // Xóa nội dung chờ
+            wrapper.appendChild(canvas);
+            
+            // Khớp chính xác chiều cao CSS
+            wrapper.style.height = Math.floor(scaledViewport.height) + 'px';
+
+            await page.render({
+                canvasContext: canvas.getContext('2d'),
+                transform: transform, // Truyền tỷ lệ vật lý vào đây
+                viewport: scaledViewport
+            }).promise;
+        } catch (err) {
+            console.error('Error rendering scroll page:', err);
+        }
+    }
+
+    // ============================
+    // TIỆN ÍCH
+    // ============================
+    function updatePageInfo() {
+        pageInfo.textContent = `${currentPage} / ${totalPages}`;
+    }
+
+    prevBtn.addEventListener('click', prevPage);
+    nextBtn.addEventListener('click', nextPage);
+
+    // Lắng nghe phím mũi tên chuyển trang trên PC
+    window.addEventListener('keydown', (e) => {
+        if (isMobile) return;
+        if (e.key === 'ArrowLeft') prevPage();
+        if (e.key === 'ArrowRight') nextPage();
+    });
+
+    // Xử lý đổi hướng màn hình / Resize
+    let resizeTimeout;
+    window.addEventListener('resize', () => {
+        clearTimeout(resizeTimeout);
+        resizeTimeout = setTimeout(() => {
+            const newIsMobile = window.innerWidth <= 768;
+            if (newIsMobile !== isMobile) {
+                isMobile = newIsMobile;
+                initViewer();
+            } else if (!isMobile) {
+                // Cập nhật lại kích thước canvas trên PC
+                renderPageSingle(currentPage, container.querySelector('canvas'));
+            }
+        }, 300);
+    });
+
+    // Kích hoạt
+    loadPDF();
+  </script>
+</body>
+</html>

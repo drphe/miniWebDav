@@ -1,0 +1,12 @@
+{
+  "listen": "127.0.0.1:8780",
+  "open_browser": true,
+  "password": "",
+  "tts_url": null,
+  "libraries": [
+    {
+      "name": "Thư viện",
+      "path": "D:\\Tủ sách"
+    }
+  ]
+}

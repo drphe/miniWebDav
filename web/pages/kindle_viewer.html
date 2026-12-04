@@ -1,0 +1,1897 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Đang đọc: __BOOK_TITLE_HTML__</title>
+    <meta id="themeColorMeta" name="theme-color" content="#202020">
+    <script>
+        (function() {
+            try {
+                const isSystemDark =  (typeof window.NativeShell !== 'undefined') || window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const savedStr = localStorage.getItem('kindle_reader_settings');
+                const savedSettings = savedStr ? JSON.parse(savedStr) : {};
+                const theme = savedSettings.theme || (isSystemDark ? 'dark' : 'light');
+
+                let bgColor = '#ffffff';
+                let bgBody = '#f5f5f7';
+                let isDark = false;
+
+                if (theme === 'dark') {
+                    bgColor = '#000000';
+                    bgBody = '#0a0a0a';
+                    isDark = true;
+                } else if (theme === 'gray') {
+                    bgColor = '#444444';
+                    bgBody = '#222222';
+                    isDark = true;
+                } else if (theme === 'sepia') {
+                    bgColor = '#f4ecd8';
+                    bgBody = '#f4ecd8';
+                    isDark = false;
+                } else {
+                    bgColor = '#ffffff';
+                    bgBody = '#f5f5f7';
+                    isDark = false;
+                }
+
+                const metaTheme = document.getElementById('themeColorMeta');
+                if (metaTheme) metaTheme.setAttribute('content', bgColor);
+
+                const root = document.documentElement;
+                root.style.setProperty('--bg-ui', bgColor);
+                root.style.setProperty('--bg-body', bgBody);
+                // ❌ ĐÃ XÓA DÒNG --header-bg ĐỂ TRẢ LẠI KÍNH MỜ CHO MÁY TÍNH
+                root.style.backgroundColor = bgBody;
+
+                if (isDark) {
+                    root.classList.add('dark-mode');
+                    root.classList.remove('light-mode');
+                } else {
+                    root.classList.add('light-mode');
+                    root.classList.remove('dark-mode');
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="icon" href="/icon.ico">
+    <link rel="mask-icon" href="/logo128x128.png" color="#000000">
+    <link rel="icon" type="image/png" href="/logo128x128.png">
+    <link rel="apple-touch-icon" href="/logo128x128.png">
+
+    <link rel="preload" href="/loading.gif" as="image">
+    <link rel="preload" href="/logo128x128.png" as="image">
+    <link rel="preload" href="/icon.ico" as="image">
+    <link rel="stylesheet" href="../../css/fonts.css">
+
+    <style>
+        :root {
+            --bg-ui: #ffffff;
+            --bg-body: #f5f5f7;
+            --text-ui: #1c1c1e;
+            --text-secondary: #86868b;
+            --border-ui: #e5e5ea;
+            --accent-color: #007aff;
+            --shadow-color: rgba(0, 0, 0, 0.08);
+            --header-bg: rgba(255, 255, 255, 0.85);
+            --panel-bg: rgba(255, 255, 255, 0.95);
+            --hover-bg: rgba(0, 0, 0, 0.05);
+            --nav-icon-bg: rgba(255, 255, 255, 0.8);
+
+            --panel-width: 360px;
+            --header-height: 44px;
+            --footer-height: 58px;
+            --radius: 12px;
+            --transition: 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Đảm bảo thẻ html có màu nền để khi vuốt quá đà trên iOS không bị lộ viền trắng */
+        html {
+            background-color: var(--bg-body);
+        }
+
+        /* --- XÓA @MEDIA VÀ THAY BẰNG CLASS CHO DARK MODE --- */
+        html.dark-mode {
+            --bg-ui: #1c1c1e;
+            --bg-body: #0a0a0a;
+            --text-ui: #f5f5f7;
+            --text-secondary: #98989e;
+            --border-ui: #38383a;
+            --header-bg: rgba(28, 28, 30, 0.85);
+            --panel-bg: rgba(28, 28, 30, 0.95);
+            --hover-bg: rgba(255, 255, 255, 0.1);
+            --nav-icon-bg: rgba(28, 28, 30, 0.8);
+            --shadow-color: rgba(0, 0, 0, 0.3);
+        }
+
+        /* --- MÀU TRANG SÁCH (CHỈ ÁP DỤNG CHO #area) --- */
+        #area.reader-theme-light {
+            background: #ffffff;
+        }
+
+        #area.reader-theme-sepia {
+            background: #f4ecd8;
+        }
+
+        #area.reader-theme-gray {
+            background: #444444;
+        }
+
+        #area.reader-theme-dark {
+            background: #000000;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background: var(--bg-body);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            height: 100dvh;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            overflow: hidden;
+            transition: background 0.4s ease, color 0.4s ease;
+            color: var(--text-ui);
+            -webkit-font-smoothing: antialiased;
+        }
+
+        ::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border-ui);
+            border-radius: 10px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--text-secondary);
+        }
+
+        /* --- HEADER --- */
+        #header {
+            background: var(--header-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            height: var(--header-height);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 16px;
+            border-bottom: 1px solid var(--border-ui);
+            z-index: 100;
+            transition: all 0.4s ease;
+            flex-shrink: 0;
+            position: relative;
+        }
+
+        .header-left,
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex: 1;
+        }
+
+        .header-right {
+            justify-content: flex-end;
+            gap: 2px;
+        }
+
+        #header h2 {
+            font-size: 14px;
+            font-weight: 600;
+            margin: 0;
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 35vw;
+            color: var(--text-ui);
+            letter-spacing: -0.2px;
+            opacity: 0.9;
+        }
+
+        .icon-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-ui);
+            cursor: pointer;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+            position: relative;
+        }
+
+        .icon-btn:hover {
+            background: var(--hover-bg);
+        }
+
+        .icon-btn:active {
+            transform: scale(0.92);
+        }
+
+        .icon-btn svg {
+            width: 20px;
+            height: 20px;
+            stroke-width: 1.8;
+        }
+
+        /* --- VIEWER CONTAINER --- */
+        #viewer-container {
+            flex: 1;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            background: transparent;
+            overflow: hidden;
+            padding: 8px 0;
+        }
+
+        #area {
+            width: 100%;
+            max-width: 900px;
+            height: 100%;
+            border-radius: var(--radius);
+            box-shadow: 0 2px 20px var(--shadow-color);
+            transition: background 0.4s ease;
+            overflow: hidden;
+            position: relative;
+        }
+
+        foliate-view {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* --- LOADING OVERLAY --- */
+        #loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--bg-ui);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.4s ease, background 0.4s ease;
+            border-radius: var(--radius);
+        }
+
+        #loading-overlay.active {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        .loader {
+            width: 40px;
+            height: 40px;
+            position: relative;
+            animation: loader-rotate 1s linear infinite;
+        }
+
+        .loader-circle {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            border: 3px solid transparent;
+            border-top-color: var(--accent-color);
+            animation: loader-spin 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+        }
+
+        .loader-circle:nth-child(2) {
+            width: 70%;
+            height: 70%;
+            top: 15%;
+            left: 15%;
+            border-top-color: var(--text-secondary);
+            animation-duration: 0.9s;
+            animation-delay: -0.3s;
+        }
+
+        .loader-circle:nth-child(3) {
+            width: 40%;
+            height: 40%;
+            top: 30%;
+            left: 30%;
+            border-top-color: var(--accent-color);
+            animation-duration: 0.6s;
+            animation-delay: -0.6s;
+        }
+
+        @keyframes loader-rotate {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        @keyframes loader-spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        .loading-text {
+            margin-top: 20px;
+            font-size: 13px;
+            color: var(--text-secondary);
+            opacity: 0;
+            animation: loading-fade 1.5s ease infinite alternate;
+        }
+
+        @keyframes loading-fade {
+            0% {
+                opacity: 0.3;
+            }
+
+            100% {
+                opacity: 0.8;
+            }
+        }
+
+        /* --- NAV ZONES --- */
+        .nav-zone {
+            position: absolute;
+            top: 0;
+            height: 100%;
+            width: 12%;
+            z-index: 10;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.3s ease, background 0.3s ease;
+            font-size: 24px;
+            user-select: none;
+            border-radius: var(--radius);
+        }
+
+        .nav-zone:hover {
+            opacity: 1;
+            background: var(--hover-bg);
+        }
+
+        #prev-zone {
+            left: 0;
+            border-radius: var(--radius) 0 0 var(--radius);
+        }
+
+        #next-zone {
+            right: 0;
+            border-radius: 0 var(--radius) var(--radius) 0;
+        }
+
+        .nav-zone .nav-icon {
+            background: var(--nav-icon-bg);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            transition: transform 0.2s ease;
+            color: var(--text-ui);
+        }
+
+        .nav-zone:hover .nav-icon {
+            transform: scale(1.05);
+        }
+
+        /* --- FOOTER --- */
+        #footer {
+            background: var(--header-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            min-height: var(--footer-height);
+            padding: 8px 24px calc(10px + env(safe-area-inset-bottom));
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            border-top: 1px solid var(--border-ui);
+            z-index: 100;
+            flex-shrink: 0;
+            transition: all 0.4s ease;
+            gap: 4px;
+        }
+
+        .footer-top {
+            display: flex;
+            justify-content: space-between;
+            width: 70%;
+            font-size: 11px;
+            color: var(--text-secondary);
+            font-weight: 400;
+            letter-spacing: 0.2px;
+            padding: 0 2px;
+        }
+
+        #chapter-name {
+            max-width: 80%;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #progress-slider {
+            width: 70%;
+            -webkit-appearance: none;
+            appearance: none;
+            background: var(--border-ui);
+            height: 3px;
+            border-radius: 2px;
+            outline: none;
+            cursor: pointer;
+            transition: background 0.3s ease;
+            margin: 2px 0;
+        }
+
+        #progress-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--accent-color);
+            cursor: pointer;
+            margin-top: -5.5px;
+            box-shadow: 0 2px 8px rgba(0, 122, 255, 0.3);
+            transition: all 0.2s ease;
+        }
+
+        #progress-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.1);
+            box-shadow: 0 4px 12px rgba(0, 122, 255, 0.4);
+        }
+
+        /* --- SIDE PANELS --- */
+        .side-panel {
+            position: fixed;
+            top: 0;
+            right: 0;
+            width: var(--panel-width);
+            height: 100%;
+            background: var(--panel-bg);
+            backdrop-filter: blur(30px);
+            -webkit-backdrop-filter: blur(30px);
+            box-shadow: -8px 0 40px rgba(0, 0, 0, 0.08);
+            z-index: 200;
+            transform: translateX(100%);
+            transition: transform var(--transition), background 0.4s ease;
+            display: flex;
+            flex-direction: column;
+            border-left: 1px solid var(--border-ui);
+        }
+
+        .side-panel.open {
+            transform: translateX(0);
+        }
+
+        .panel-header {
+            padding: 14px 20px 12px;
+            border-bottom: 1px solid var(--border-ui);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        .panel-header h3 {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--text-ui);
+            letter-spacing: -0.3px;
+        }
+
+        .panel-header .icon-btn {
+            width: 30px;
+            height: 30px;
+            font-size: 18px;
+            font-weight: 300;
+        }
+
+        .panel-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px 20px 24px;
+        }
+
+        #backdrop {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.25);
+            -webkit-backdrop-filter: blur(4px);
+            z-index: 150;
+            display: none;
+            opacity: 0;
+            transition: opacity 0.35s ease;
+            cursor: pointer;
+        }
+
+        #backdrop.active {
+            opacity: 1;
+            display: block !important;
+        }
+
+        /* --- CÀI ĐẶT --- */
+        .setting-group {
+            margin-bottom: 24px;
+        }
+
+        .setting-group:last-child {
+            margin-bottom: 0;
+        }
+
+        .setting-label {
+            font-size: 11px;
+            font-weight: 600;
+            margin-bottom: 10px;
+            display: block;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+        }
+
+        .theme-swatches {
+            display: flex;
+            gap: 12px;
+        }
+
+        .color-swatch {
+            width: 44px;
+            height: 40px;
+            border-radius: 8px;
+            cursor: pointer;
+            border: 2.5px solid transparent;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+            transition: all 0.25s ease;
+            flex-shrink: 0;
+        }
+
+        .color-swatch:hover {
+            transform: scale(1.04);
+        }
+
+        .color-swatch.active {
+            border-color: var(--accent-color);
+            transform: scale(1.06);
+            box-shadow: 0 4px 16px rgba(0, 122, 255, 0.2);
+        }
+
+        .color-swatch.active::after {
+            content: '✓';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 16px;
+            color: var(--accent-color);
+            font-weight: 700;
+        }
+
+        .spread-ctrl,
+        .font-size-ctrl {
+            display: flex;
+            gap: 10px;
+        }
+
+        .spread-btn {
+            flex: 1;
+            padding: 10px 12px;
+            background: transparent;
+            border: 1.5px solid var(--border-ui);
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            color: var(--text-ui);
+            font-weight: 500;
+            font-size: 13px;
+            transition: all 0.25s ease;
+            font-family: inherit;
+        }
+
+        .spread-btn svg {
+            width: 18px;
+            height: 18px;
+            flex-shrink: 0;
+        }
+
+        .spread-btn:hover {
+            border-color: var(--text-secondary);
+            background: var(--hover-bg);
+        }
+
+        .spread-btn.active {
+            border-color: var(--accent-color);
+            color: var(--accent-color);
+            background: rgba(0, 122, 255, 0.06);
+        }
+
+        .toggle-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .toggle-row .setting-label {
+            margin-bottom: 0;
+        }
+
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 42px;
+            height: 24px;
+            flex-shrink: 0;
+        }
+
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider-toggle {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #c7c7cc;
+            transition: .3s ease;
+            border-radius: 24px;
+        }
+
+        .slider-toggle:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .3s ease;
+            border-radius: 50%;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.12);
+        }
+
+        input:checked+.slider-toggle {
+            background-color: var(--accent-color);
+        }
+
+        input:checked+.slider-toggle:before {
+            transform: translateX(18px);
+        }
+
+        .font-size-ctrl {
+            align-items: center;
+            justify-content: space-between;
+            border: 1.5px solid var(--border-ui);
+            border-radius: 8px;
+            padding: 4px;
+            background: var(--hover-bg);
+        }
+
+        .font-size-ctrl button {
+            flex: 1;
+            border: none;
+            background: transparent;
+            padding: 8px 12px;
+            cursor: pointer;
+            color: var(--text-ui);
+            font-size: 15px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            border-radius: 6px;
+            font-family: inherit;
+        }
+
+        .font-size-ctrl button:hover {
+            background: var(--hover-bg);
+        }
+
+        .font-size-ctrl button:active {
+            transform: scale(0.95);
+        }
+
+        #font-size-val {
+            font-weight: 600;
+            color: var(--text-ui);
+            min-width: 50px;
+            text-align: center;
+            font-size: 14px;
+        }
+
+        .font-list-container {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .font-item {
+            padding: 10px 16px;
+            border-radius: 8px;
+            border: 1.5px solid transparent;
+            cursor: pointer;
+            color: var(--text-ui);
+            font-size: 14px;
+            transition: all 0.2s ease;
+            background: var(--hover-bg);
+        }
+
+        .font-item:hover {
+            filter: brightness(0.95);
+        }
+
+        .font-item.active {
+            border-color: var(--accent-color);
+            color: var(--accent-color);
+            font-weight: 600;
+            background: rgba(0, 122, 255, 0.06);
+        }
+
+        /* --- TABS --- */
+        .tab-header {
+            display: flex;
+            border-bottom: 1px solid var(--border-ui);
+            background: transparent;
+        }
+
+        .tab-btn {
+            flex: 1;
+            background: transparent;
+            border: none;
+            padding: 12px 0;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: all 0.2s ease;
+        }
+
+        .tab-btn.active {
+            color: var(--accent-color);
+            border-bottom-color: var(--accent-color);
+        }
+
+        .tab-btn:hover:not(.active) {
+            color: var(--text-ui);
+        }
+
+        .toc-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        .toc-item {
+            padding: 12px 14px;
+            border-radius: 8px;
+            cursor: pointer;
+            color: var(--text-ui);
+            font-size: 14px;
+            line-height: 1.5;
+            transition: all 0.2s ease;
+            margin-bottom: 4px;
+            font-weight: 400;
+        }
+
+        .toc-item:hover {
+            background: var(--hover-bg);
+            color: var(--accent-color);
+        }
+
+        .current-loc-info {
+            padding: 12px;
+            background: rgba(0, 122, 255, 0.08);
+            border-radius: 8px;
+            font-size: 13px;
+            color: var(--accent-color);
+            margin-bottom: 16px;
+            border: 1px solid rgba(0, 122, 255, 0.2);
+        }
+
+        .bookmark-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px;
+            border: 1px solid var(--border-ui);
+            border-radius: 8px;
+            margin-bottom: 8px;
+            transition: all 0.2s ease;
+            background: var(--hover-bg);
+        }
+
+        .bookmark-item:hover {
+            border-color: var(--accent-color);
+        }
+
+        .bm-chapter {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-ui);
+            margin-bottom: 4px;
+        }
+
+        .bm-delete {
+            background: transparent;
+            border: none;
+            color: #ff3b30;
+            font-size: 16px;
+            width: 32px;
+            height: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            border-radius: 50%;
+        }
+
+        /* --- TOAST & PROMPT --- */
+        #toast-container {
+            position: fixed;
+            bottom: calc(var(--footer-height) + 20px);
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            pointer-events: none;
+        }
+
+        .toast {
+            background: var(--header-bg);
+            border: 1px solid var(--border-ui);
+            color: var(--text-ui);
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 500;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            opacity: 0;
+            transform: translateY(10px);
+            transition: all 0.3s ease;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        #resume-prompt {
+            position: fixed;
+            top: calc(var(--header-height) + 15px);
+            left: 50%;
+            transform: translateX(-50%) translateY(-150%);
+            background: var(--bg-ui);
+            border: 1px solid var(--accent-color);
+            box-shadow: 0 4px 20px rgba(0, 122, 255, 0.15);
+            padding: 12px 16px;
+            border-radius: 12px;
+            z-index: 90;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            transition: transform 0.4s;
+        }
+
+        #resume-prompt.show {
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .resume-btn {
+            background: var(--accent-color);
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        @media (max-width: 640px) {
+            :root {
+                --panel-width: 100%;
+                --header-height: 40px;
+                --footer-height: 52px;
+            }
+
+            #header {
+                padding: 0 10px;
+            }
+
+            #header h2 {
+                max-width: 30vw;
+                font-size: 13px;
+            }
+
+            .icon-btn {
+                width: 32px;
+                height: 32px;
+            }
+
+            .icon-btn svg {
+                width: 18px;
+                height: 18px;
+            }
+
+            #viewer-container {
+                padding: 0px 0;
+            }
+
+            #area {
+                border-radius: 0;
+            }
+
+            .panel-content {
+                padding: 16px 16px 20px;
+            }
+
+            .nav-zone {
+                width: 15%;
+            }
+
+            .nav-zone .nav-icon {
+                width: 32px;
+                height: 32px;
+                font-size: 14px;
+            }
+
+            .footer-top {
+                font-size: 10px;
+            }
+
+            .color-swatch {
+                width: 38px;
+                height: 34px;
+            }
+
+            .setting-group {
+                margin-bottom: 20px;
+            }
+
+            #footer {
+                padding: 6px 14px calc(8px + env(safe-area-inset-bottom));
+            }
+
+            .footer-top,
+            #progress-slider {
+                width: 100%;
+            }
+        }
+
+        @media (min-width: 1024px) {
+            #area {
+                max-width: 820px;
+            }
+        }
+
+        /* ==========================================================
+           🚀 BƯỚC 2: TỐI ƯU GIAO DIỆN DI ĐỘNG (MOBILE)
+           ========================================================== */
+        @media (max-width: 768px) {
+
+            /* 1. Ép buộc lấy màu nền trang sách (--bg-ui), xóa bỏ mọi lớp kính mờ và viền */
+            html body #header,
+            html body #footer,
+            html.dark-mode body #header,
+            html.dark-mode body #footer,
+            html.light-mode body #header,
+            html.light-mode body #footer {
+                background: var(--bg-ui) !important;
+                background-color: var(--bg-ui) !important;
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+                border-bottom: none !important;
+                border-top: none !important;
+                box-shadow: none !important;
+            }
+
+            /* Ẩn tiêu đề và nút Fullscreen (Title có dấu [title="..."]) */
+            html body #header h2#book-title,
+            html body #header button[title="Toàn màn hình"] {
+                display: none !important;
+            }
+
+            /* Phóng to icon và dàn nút sang 2 mép */
+            html body #header .icon-btn {
+                width: 44px !important;
+                height: 44px !important;
+            }
+
+            html body #header .icon-btn svg {
+                width: 24px !important;
+                height: 24px !important;
+            }
+
+            html body #header {
+                padding: 0 16px !important;
+                justify-content: space-between !important;
+            }
+
+            html body #header .header-left,
+            html body #header .header-right {
+                flex: unset !important;
+            }
+
+            html body #footer {
+                padding: 6px 16px calc(12px + env(safe-area-inset-bottom)) !important;
+            }
+
+            html body .footer-top,
+            html body #progress-slider {
+                width: 100% !important;
+            }
+
+            #resume-prompt {
+                width: 90vw !important;
+                max-width: 90vw !important;
+                min-width: unset !important;
+                padding: 14px 18px !important;
+                justify-content: center !important;
+                gap: 8px !important;
+                text-align: center !important;
+                white-space: normal !important;
+            }
+
+            #resume-prompt span {
+                width: 100% !important;
+                text-align: center !important;
+                font-size: 13px !important;
+                line-height: 1.5 !important;
+                white-space: normal !important;
+                overflow: visible !important;
+                text-overflow: unset !important;
+                word-break: break-word !important;
+            }
+
+            #resume-prompt .resume-btn {
+                padding: 8px 18px !important;
+                font-size: 14px !important;
+                flex-shrink: 0 !important;
+            }
+
+            #resume-prompt .icon-btn {
+                flex-shrink: 0 !important;
+                width: 30px !important;
+                height: 30px !important;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="backdrop" onclick="closeAllPanels()"></div>
+    <div id="toast-container"></div>
+    <div id="resume-prompt">
+        <span style="font-size: 13px; font-weight: 500;">Bạn đang đọc dở lần trước...</span>
+        <button class="resume-btn" onclick="resumeReading()">Đọc tiếp</button>
+        <button class="icon-btn" style="width:24px; height:24px;" onclick="closeResumePrompt()">✕</button>
+    </div>
+
+    <header id="header">
+        <div class="header-left">
+            <div class="icon-btn back-btn" onclick="window.close() || history.back()" title="Quay lại">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M15 6L9 12L15 18" stroke="linecap" stroke-linejoin="round" />
+                </svg>
+            </div>
+            <button class="icon-btn download-btn" onclick="exportToEpub()" title="Xuất ra EPUB">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+            </button>
+        </div>
+        <h2 id="book-title">Đang tải...</h2>
+        <div class="header-right">
+            <button class="icon-btn" onclick="addBookmark()" title="Đánh dấu trang">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <path d="M5 5C5 3.89543 5.89543 3 7 3H17C18.1046 3 19 3.89543 19 5V21L12 16L5 21V5Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+            </button>
+            <button class="icon-btn" onclick="togglePanel('toc-panel')" title="Mục lục">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <rect x="2" y="3" width="20" height="18" rx="4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                    <circle cx="6.5" cy="10" r="1.5" fill="currentColor" />
+                    <circle cx="6.5" cy="15" r="1.5" fill="currentColor" />
+                    <path d="M11 10H18M11 15H18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+            </button>
+            <button class="icon-btn" onclick="togglePanel('settings-panel')" title="Cài đặt">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <path d="M3 18V11M9 18V11M9 11V8C9 6.34315 7.65685 5 6 5V5C4.34315 5 3 6.34315 3 8V11M9 11H3M20 9V14.325C20 15.8024 21.3431 17 23 17M13 13.5C13 15.433 14.567 17 16.5 17C18.433 17 20 15.433 20 13.5C20 11.567 18.433 10 16.5 10C14.567 10 13 11.567 13 13.5Z" stroke="currentColor" stroke-width="2" stroke-miterlimit="10" />
+                </svg>
+            </button>
+            <button class="icon-btn" onclick="toggleFullscreen()" title="Toàn màn hình">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <path d="M22 15C22 18.7712 22 19.6569 20.8284 20.8284C19.6569 22 18.7712 22 15 22M9 22C5.22876 22 4.34315 22 3.17157 20.8284C2 19.6569 2 18.7712 2 15M9 2C5.22876 2 4.34315 2 3.17157 3.17157C2 4.34315 2 5.22876 2 9M15 2C18.7712 2 19.6569 2 20.8284 3.17157C22 4.34315 22 5.22876 22 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <main id="viewer-container">
+        <div id="prev-zone" class="nav-zone" title="Trang trước">
+            <span class="nav-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                    <path d="M15 6L9 12L15 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg></span>
+        </div>
+        <div id="area">
+            <div id="loading-overlay">
+                <div class="loader">
+                    <div class="loader-circle"></div>
+                    <div class="loader-circle"></div>
+                    <div class="loader-circle"></div>
+                </div>
+                <span class="loading-text">Đang tải nội dung...</span>
+            </div>
+        </div>
+        <div id="next-zone" class="nav-zone" title="Trang sau">
+            <span class="nav-icon">❯</span>
+        </div>
+    </main>
+
+    <footer id="footer">
+        <div class="footer-top">
+            <span id="chapter-name">Đang tải...</span>
+            <span id="read-percent">0%</span>
+        </div>
+        <input type="range" id="progress-slider" min="0" max="100" value="0" step="1">
+    </footer>
+
+    <div id="toc-panel" class="side-panel">
+        <div class="panel-header">
+            <h3>Nội dung</h3>
+            <button class="icon-btn" onclick="closeAllPanels()">✕</button>
+        </div>
+        <div class="tab-header">
+            <button class="tab-btn active" onclick="switchTab('toc')">Mục lục</button>
+            <button class="tab-btn" onclick="switchTab('bookmarks')">Đánh dấu</button>
+        </div>
+        <div class="panel-content" id="toc-content">
+            <div class="toc-list" id="toc-render-area"></div>
+        </div>
+        <div class="panel-content" id="bookmarks-content" style="display: none;">
+            <div id="bookmark-list-area"></div>
+        </div>
+    </div>
+
+    <div id="settings-panel" class="side-panel">
+        <div class="panel-header">
+            <h3>Cài đặt hiển thị</h3>
+            <button class="icon-btn" onclick="closeAllPanels()">✕</button>
+        </div>
+        <div class="panel-content">
+
+            <div class="setting-group">
+                <span class="setting-label">Màu nền</span>
+                <div class="theme-swatches">
+                    <div id="theme-light" class="color-swatch" style="background:#ffffff; border: 1px solid #ddd;" onclick="selectTheme('light')"></div>
+                    <div id="theme-sepia" class="color-swatch" style="background:#f4ecd8;" onclick="selectTheme('sepia')"></div>
+                    <div id="theme-gray" class="color-swatch" style="background:#444444;" onclick="selectTheme('gray')"></div>
+                    <div id="theme-dark" class="color-swatch" style="background:#000000; border: 1px solid #333;" onclick="selectTheme('dark')"></div>
+                </div>
+            </div>
+
+            <div class="setting-group" id="spread-setting">
+                <span class="setting-label">Dàn trang</span>
+                <div class="spread-ctrl">
+                    <button id="spread-none" class="spread-btn" onclick="changeSpread('none')">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                            <path d="M21 11H3C2.44772 11 2 11.4477 2 12C2 12.5523 2.44772 13 3 13H21C21.5523 13 22 12.5523 22 12C22 11.4477 21.5523 11 21 11Z" fill="currentColor" />
+                            <path d="M21 6H3C2.44772 6 2 6.44772 2 7C2 7.55228 2.44772 8 3 8H21C21.5523 8 22 7.55228 22 7C22 6.44772 21.5523 6 21 6Z" fill="currentColor" />
+                            <path d="M21 16H3C2.44772 16 2 16.4477 2 17C2 17.5523 2.44772 18 3 18H21C21.5523 18 22 17.5523 22 17C22 16.4477 21.5523 16 21 16Z" fill="currentColor" />
+                        </svg>
+                    </button>
+                    <button id="spread-auto" class="spread-btn active" onclick="changeSpread('auto')">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                            <rect x="2" y="6" width="8" height="2" rx="1" fill="currentColor" />
+                            <rect x="2" y="11" width="8" height="2" rx="1" fill="currentColor" />
+                            <rect x="2" y="16" width="8" height="2" rx="1" fill="currentColor" />
+                            <rect x="14" y="6" width="8" height="2" rx="1" fill="currentColor" />
+                            <rect x="14" y="11" width="8" height="2" rx="1" fill="currentColor" />
+                            <rect x="14" y="16" width="8" height="2" rx="1" fill="currentColor" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="setting-group">
+                <div class="toggle-row">
+                    <span class="setting-label">Cuộn liên tục</span>
+                    <label class="switch">
+                        <input type="checkbox" id="flow-toggle" onchange="toggleFlow(this.checked)">
+                        <span class="slider-toggle"></span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="setting-group">
+                <span class="setting-label">Cỡ chữ</span>
+                <div class="font-size-ctrl">
+                    <button onclick="changeFontSize(-10)" aria-label="Giảm cỡ chữ">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                            <path d="M4 18V12M10 18V12M10 12V9C10 7.34315 8.65685 6 7 6V6C5.34315 6 4 7.34315 4 9V12M10 12H4M15 12L21 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg></button>
+                    <span id="font-size-val">100%</span>
+                    <button onclick="changeFontSize(10)" aria-label="Tăng cỡ chữ"><svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                            <path d="M4 18V12M10 18V12M10 12V9C10 7.34315 8.65685 6 7 6V6C5.34315 6 4 7.34315 4 9V12M10 12H4M15 12L18 12M21 12L18 12M18 12L18 9M18 12L18 15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="setting-group">
+                <span class="setting-label">Kiểu chữ</span>
+                <div class="font-list-container">
+                    <div id="font-default" class="font-item active" style="font-family: inherit;" onclick="changeFont('', 'font-default')">Mặc định</div>
+                    <div id="font-inter" class="font-item" style="font-family: 'Inter', sans-serif;" onclick="changeFont('Inter, sans-serif', 'font-inter')">Inter</div>
+                    <div id="font-arial" class="font-item" style="font-family: Arial, sans-serif;" onclick="changeFont('Arial, sans-serif', 'font-arial')">Arial</div>
+                    <div id="font-helvetica" class="font-item" style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;" onclick="changeFont('Helvetica Neue, Helvetica, Arial, sans-serif', 'font-helvetica')">Helvetica</div>
+                    <div id="font-roboto" class="font-item" style="font-family: 'Roboto', sans-serif;" onclick="changeFont('Roboto, sans-serif', 'font-roboto')">Roboto</div>
+                    <div id="font-lora" class="font-item" style="font-family: 'Lora', serif;" onclick="changeFont('Lora, serif', 'font-lora')">Lora</div>
+                    <div id="font-merriweather" class="font-item" style="font-family: 'Merriweather', serif;" onclick="changeFont('Merriweather, serif', 'font-merriweather')">Merriweather</div>
+                    <div id="font-literata" class="font-item" style="font-family: 'Literata', serif;" onclick="changeFont('Literata, serif', 'font-literata')">Literata</div>
+                    <div id="font-vni" title="Sửa lỗi Toâi laø..." class="font-item" style="font-family: 'VNI-Times', serif;" onclick="changeFont('&quot;VNI-Times&quot;, serif', 'font-vni')">VNI-Times</div>
+
+<div id="font-tcvn3" title="Sửa lỗi T«i lµ..." class="font-item" style="font-family: '.VnTime', serif;" onclick="changeFont('&quot;.VnTime&quot;, serif', 'font-tcvn3')">TCVN3 / .VnTime</div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script type="module">
+        import '/js/foliate-js/view.js';
+        import '/js/jszip.min.js';
+
+        const bookUrl = "__BOOK_URL__";
+        let bookExt = "__BOOK_EXT__";
+        let bookName = document.title.replace(/^Đang đọc: /, "");
+
+        if (bookExt.toLowerCase() === 'prc') {
+            bookExt = 'mobi';
+            bookName = bookName.replace(/\.prc$/i, '');
+        }
+        if (!bookName.toLowerCase().endsWith('.' + bookExt)) bookName += '.' + bookExt;
+
+        // Trạng thái cục bộ
+        window.bookKey = btoa(encodeURIComponent(bookUrl)).replace(/=/g, '').substring(0, 50);
+        window.savedDataToResume = null;
+        window.currentChapterGlobal = "Nội dung";
+        window.currentPercentGlobal = 0;
+        window.currentFractionGlobal = 0;
+
+        const settings = JSON.parse(localStorage.getItem('kindle_reader_settings') || '{}');
+        const defaultSpread = window.innerWidth >= 1024 ? 'auto' : 'none';
+
+        const readerState = {
+            theme: settings.theme || 'light',
+            font: settings.font || '',
+            size: settings.size || 100,
+            flow: settings.flow || 'paginated',
+            spread: settings.spread || defaultSpread
+        };
+
+        const container = document.getElementById('area');
+        const view = document.createElement('foliate-view');
+        container.appendChild(view);
+        window.viewInstance = view;
+
+        window.showLoading = function(text) {
+            document.querySelector('.loading-text').innerText = text || "Đang xử lý...";
+            document.getElementById('loading-overlay').classList.add('active');
+        };
+        window.hideLoading = function() {
+            document.getElementById('loading-overlay').classList.remove('active');
+        };
+        window.showToast = function(msg) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'toast';
+            toast.innerText = msg;
+            container.appendChild(toast);
+            void toast.offsetWidth;
+            toast.classList.add('show');
+            setTimeout(() => {
+                toast.classList.remove('show');
+                setTimeout(() => toast.remove(), 300);
+            }, 2500);
+        }
+
+        // Cập nhật CSS vào nội bộ sách (Đã đổi để chỉ gắn class reader-theme-* cho #area)
+        // Cập nhật CSS vào nội dung sách
+        window.updateStyles = function() {
+            const area = document.getElementById('area');
+            area.className = `reader-theme-${readerState.theme}`;
+
+            let color = '#111';
+            let bg = 'transparent';
+            if (readerState.theme === 'dark') color = '#aaaaaa';
+            else if (readerState.theme === 'sepia') color = '#433422';
+            else if (readerState.theme === 'gray') color = '#e0e0e0';
+            const fontCssUrl = new URL('../../css/fonts.css', window.location.href).href;
+
+            // --- CƠ CHẾ ĐIỀU KIỆN TRẢ VỀ ĐỊNH DẠNG GỐC CỦA SÁCH ---
+            // --- CƠ CHẾ ĐIỀU KIỆN TRẢ VỀ ĐỊNH DẠNG GỐC CỦA SÁCH ---
+        let fontOverrideCss = '';
+        if (readerState.font) {
+            // Ép tuyệt đối tên font vào mọi ngóc ngách, thay vì dùng inherit mỏng manh
+            fontOverrideCss = `
+            * { font-family: ${readerState.font} !important; }
+            body, p, span, div, h1, h2, h3, h4, h5, h6, a, li, [class^="calibre"], [class^="sgc"] { 
+                font-family: ${readerState.font} !important; 
+            }
+            `;
+        }
+
+            let sizeOverrideCss = '';
+            if (readerState.size !== 100) {
+                // Chỉ bẻ gãy các class calibre cứng khi kích thước bị thay đổi (khác mức 100% gốc)
+                sizeOverrideCss = `p, span, div, a, [class^="calibre"], [class^="sgc"] { font-size: inherit !important; }`;
+            }
+            // -----------------------------------------------------
+
+            const css = `
+    @import url('${fontCssUrl}');
+    @namespace epub "http://www.idpf.org/2007/ops";
+    html { 
+        background-color: transparent !important; 
+        color: ${color} !important; 
+        ${readerState.font ? `font-family: ${readerState.font} !important;` : ''} 
+        font-size: ${readerState.size}% !important; 
+    }
+    body { 
+        background: transparent !important; 
+        color: inherit !important; 
+        font-size: inherit !important; 
+    }
+
+    /* --- BỔ SUNG ĐOẠN FIX LỖI MẤT CHỮ TẠI ĐÂY --- */
+    p, span, div, h1, h2, h3, h4, h5, h6, [class^="calibre"], [class^="sgc"] {
+        color: inherit !important;
+        background-color: transparent !important;
+    }
+    /* ------------------------------------------- */
+    
+    ${fontOverrideCss}
+    ${sizeOverrideCss}
+
+    p, li, blockquote { 
+        line-height: 1.6 !important; 
+        text-align: justify; 
+    }
+    a:link { color: ${readerState.theme === 'dark' ? '#66b3ff' : '#007aff'}; }
+`;
+            if (view.renderer && view.renderer.setStyles) view.renderer.setStyles(css);
+            localStorage.setItem('kindle_reader_settings', JSON.stringify(readerState));
+        }
+
+        async function loadBookData() {
+            showLoading('Đang tải dữ liệu nhị phân...');
+            try {
+                const response = await fetch(bookUrl);
+                if (!response.ok) throw new Error('Không thể fetch sách.');
+                const blob = await response.blob();
+                const file = new File([blob], bookName, {
+                    type: "application/octet-stream"
+                });
+
+                showLoading('Đang giải mã cấu trúc Kindle...');
+                //await view.open(file);
+		// 2. CƠ CHẾ TIMEOUT (HẸN GIỜ HỦY LỆNH NẾU QUÁ 20 GIÂY)
+                // =======================================================
+                const openPromise = view.open(file);
+                const timeoutPromise = new Promise((_, reject) => {
+                    setTimeout(() => {
+                        reject(new Error("Quá thời gian xử lý (Timeout). File quá nặng hoặc cấu trúc nhị phân đã bị hỏng!"));
+                    }, 20000); // Giới hạn 20 giây
+                });
+
+                // Chạy đua: Nếu load xong trước 20s thì qua, nếu quá 20s thì ném lỗi
+                await Promise.race([openPromise, timeoutPromise]);
+
+                view.book.transformTarget?.addEventListener('data', ({
+                    detail
+                }) => {
+                    detail.data = Promise.resolve(detail.data).catch(e => '');
+                });
+
+                // Cập nhật giao diện cài đặt
+                document.getElementById('font-size-val').innerText = readerState.size + "%";
+                document.querySelectorAll('.color-swatch').forEach(el => el.classList.remove('active'));
+                document.getElementById('theme-' + readerState.theme)?.classList.add('active');
+
+                document.querySelectorAll('.spread-btn').forEach(el => el.classList.remove('active'));
+                document.getElementById('spread-' + readerState.spread)?.classList.add('active');
+
+                if (readerState.flow === 'scrolled') {
+                    document.getElementById('flow-toggle').checked = true;
+                    document.getElementById('spread-setting').style.display = 'none';
+                }
+
+                if (readerState.font) {
+                    document.querySelectorAll('.font-item').forEach(b => b.classList.remove('active'));
+                    document.querySelectorAll('.font-item').forEach(item => {
+                        if (item.style.fontFamily.includes(readerState.font.replace(/['"]/g, '').split(',')[0])) item.classList.add('active');
+                    });
+                }
+
+                window.updateStyles();
+
+                if (view.renderer) {
+                    view.renderer.setAttribute('flow', readerState.flow);
+                    view.renderer.setAttribute('spread', readerState.spread);
+                    if (view.renderer.next) view.renderer.next();
+                }
+
+                document.getElementById('book-title').innerText = view.book.metadata?.title || bookName;
+
+                if (view.book.toc) {
+                    const tocArea = document.getElementById('toc-render-area');
+                    const renderToc = (items, parent, level = 0) => {
+                        items.forEach(chapter => {
+                            const div = document.createElement('div');
+                            div.className = 'toc-item';
+                            div.style.paddingLeft = `${14 + (level * 16)}px`;
+                            if (level > 0) {
+                                div.style.fontSize = '13px';
+                                div.style.opacity = '0.9';
+                            }
+                            div.innerText = chapter.label;
+                            div.onclick = () => {
+                                view.goTo(chapter.href);
+                                window.closeAllPanels();
+                            };
+                            parent.appendChild(div);
+                            if (chapter.subitems?.length) renderToc(chapter.subitems, parent, level + 1);
+                        });
+                    }
+                    renderToc(view.book.toc, tocArea);
+                }
+
+                view.addEventListener('relocate', e => {
+                    const fraction = e.detail.fraction;
+                    const percent = Math.round(fraction * 100);
+
+                    window.currentFractionGlobal = fraction;
+                    window.currentPercentGlobal = percent;
+                    window.currentChapterGlobal = e.detail.tocItem?.label || "Nội dung";
+
+                    document.getElementById('read-percent').innerText = percent + "%";
+                    document.getElementById('chapter-name').innerText = window.currentChapterGlobal;
+                    if (!window.isDraggingSlider) document.getElementById('progress-slider').value = percent;
+
+                    localStorage.setItem('kindle_loc_' + window.bookKey, JSON.stringify({
+                        fraction: fraction,
+                        chapter: window.currentChapterGlobal,
+                        percent: percent
+                    }));
+                });
+
+                const savedLoc = localStorage.getItem('kindle_loc_' + window.bookKey);
+                if (savedLoc) {
+                    window.savedDataToResume = JSON.parse(savedLoc);
+                    const promptSpan = document.querySelector('#resume-prompt span');
+                    promptSpan.innerHTML = `Bạn đang đọc dở ở <strong>${window.savedDataToResume.percent}%</strong> (${window.savedDataToResume.chapter})`;
+                    promptSpan.style.whiteSpace = 'normal';
+                    promptSpan.style.wordBreak = 'break-word';
+                    document.getElementById('resume-prompt').classList.add('show');
+                }
+
+                const slider = document.getElementById('progress-slider');
+                slider.addEventListener('input', e => {
+                    window.isDraggingSlider = true;
+                    document.getElementById('read-percent').innerText = e.target.value + "%";
+                });
+                slider.addEventListener('change', e => {
+                    window.isDraggingSlider = false;
+                    view.goToFraction(parseFloat(e.target.value) / 100);
+                });
+
+                document.getElementById('prev-zone').onclick = () => view.goLeft();
+                document.getElementById('next-zone').onclick = () => view.goRight();
+                document.addEventListener("keydown", e => {
+                    if (e.key === "ArrowLeft") view.goLeft();
+                    if (e.key === "ArrowRight") view.goRight();
+                });
+
+                hideLoading();
+                window.syncNotchAndBackground(readerState.theme);
+            } catch (e) {
+                console.error(e);
+                showLoading("❌ Lỗi: " + e.message);
+                document.querySelector('.loader').style.display = 'none';
+            }
+        }
+        // --- BẮT ĐẦU ĐOẠN COPY THAY THẾ ---
+        window.syncNotchAndBackground = function(theme) {
+            let bgColor = '#ffffff';
+            let bgBody = '#f5f5f7';
+            let isDark = false;
+
+            if (theme === 'light') {
+                bgColor = '#ffffff';
+                bgBody = '#f5f5f7';
+                isDark = false;
+            } else if (theme === 'sepia') {
+                bgColor = '#f4ecd8';
+                bgBody = '#f4ecd8';
+                isDark = false;
+            } else if (theme === 'gray') {
+                bgColor = '#444444';
+                bgBody = '#222222';
+                isDark = true;
+            } else if (theme === 'dark') {
+                bgColor = '#000000';
+                bgBody = '#0a0a0a';
+                isDark = true;
+            }
+
+            // 1. Cập nhật tai thỏ đơn giản và trực tiếp (Giống hệt epub_viewer)
+            let metaTheme = document.getElementById('themeColorMeta');
+            if (!metaTheme) {
+                metaTheme = document.createElement('meta');
+                metaTheme.id = 'themeColorMeta';
+                metaTheme.name = 'theme-color';
+                document.head.appendChild(metaTheme);
+            }
+            metaTheme.setAttribute('content', bgColor);
+
+            // 2. Cập nhật biến CSS toàn cục
+            const rootStyle = document.documentElement.style;
+            rootStyle.setProperty('--bg-ui', bgColor);
+            rootStyle.setProperty('--bg-body', bgBody);
+
+            // 3. Trả về cách đổi nền chuẩn không dùng !important để tránh kẹt cache
+            document.documentElement.style.backgroundColor = bgBody;
+            document.body.style.backgroundColor = bgBody;
+
+            // 4. Đồng bộ class màu sắc
+            if (isDark) {
+                document.documentElement.classList.add('dark-mode');
+                document.documentElement.classList.remove('light-mode');
+            } else {
+                document.documentElement.classList.add('light-mode');
+                document.documentElement.classList.remove('dark-mode');
+            }
+
+            // 5. Ép tàng hình Header/Footer trên điện thoại
+            const headerEl = document.getElementById('header');
+            const footerEl = document.getElementById('footer');
+            if (headerEl && footerEl) {
+                if (window.innerWidth <= 768) {
+                    headerEl.style.setProperty('background', bgColor, 'important');
+                    headerEl.style.setProperty('background-color', bgColor, 'important'); // Bổ sung dòng này
+                    footerEl.style.setProperty('background', bgColor, 'important');
+                    footerEl.style.setProperty('background-color', bgColor, 'important'); // Bổ sung dòng này
+                    headerEl.style.setProperty('backdrop-filter', 'none', 'important');
+                    headerEl.style.setProperty('-webkit-backdrop-filter', 'none', 'important');
+                    headerEl.style.setProperty('border', 'none', 'important');
+                    footerEl.style.setProperty('box-shadow', 'none', 'important');
+                } else {
+                    headerEl.style.cssText = '';
+                    footerEl.style.cssText = '';
+                }
+            }
+        };
+        // --- KẾT THÚC ĐOẠN COPY THAY THẾ ---
+
+        window.syncNotchAndBackground(readerState.theme);
+
+        window.selectTheme = async (val) => {
+            readerState.theme = val;
+            window.syncNotchAndBackground(readerState.theme);
+            window.updateStyles();
+            document.querySelectorAll('.color-swatch').forEach(e => e.classList.remove('active'));
+            document.getElementById('theme-' + val).classList.add('active');
+        };
+        // --- KẾT THÚC ĐOẠN COPY THAY THẾ ---
+
+
+        window.changeSpread = (val) => {
+            readerState.spread = val;
+            if (view.renderer) view.renderer.setAttribute('spread', val);
+            localStorage.setItem('kindle_reader_settings', JSON.stringify(readerState));
+            document.querySelectorAll('.spread-btn').forEach(e => e.classList.remove('active'));
+            document.getElementById('spread-' + val).classList.add('active');
+        };
+
+        window.toggleFlow = (isContinuous) => {
+            readerState.flow = isContinuous ? "scrolled" : "paginated";
+            document.getElementById('spread-setting').style.display = isContinuous ? 'none' : 'block';
+            if (view.renderer) view.renderer.setAttribute('flow', readerState.flow);
+            localStorage.setItem('kindle_reader_settings', JSON.stringify(readerState));
+        };
+
+        window.changeFontSize = (step) => {
+            readerState.size += step;
+            if (readerState.size < 60) readerState.size = 60;
+            if (readerState.size > 200) readerState.size = 200;
+            document.getElementById('font-size-val').innerText = readerState.size + '%';
+
+            // 1. Lưu lại vị trí fraction hiện tại trước khi layout bị phá vỡ
+            const currentFrac = window.currentFractionGlobal;
+
+            // 2. Áp dụng CSS mới
+            window.updateStyles();
+
+            // 3. Đợi DOM render lại layout (khoảng 100ms) rồi đưa về đúng vị trí đang đọc dở
+            setTimeout(() => {
+                if (window.viewInstance && typeof window.viewInstance.goToFraction === 'function') {
+                    window.viewInstance.goToFraction(currentFrac);
+                }
+            }, 100);
+        };
+
+        window.changeFont = (val, id) => {
+            readerState.font = val;
+            window.updateStyles();
+            document.querySelectorAll('.font-item').forEach(e => e.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+        };
+
+        window.resumeReading = () => {
+            if (window.viewInstance && window.savedDataToResume) {
+                window.viewInstance.goToFraction(window.savedDataToResume.fraction);
+                window.closeResumePrompt();
+                showToast("Đã khôi phục vị trí");
+            }
+        };
+        window.closeResumePrompt = () => {
+            document.getElementById('resume-prompt').classList.remove('show');
+            window.savedDataToResume = null;
+        };
+
+        window.addBookmark = () => {
+            let bms = JSON.parse(localStorage.getItem('kindle_bm_' + window.bookKey) || '[]');
+            if (bms.some(b => b.fraction === window.currentFractionGlobal)) {
+                window.showToast("Đã lưu trang này rồi!");
+                return;
+            }
+            bms.push({
+                fraction: window.currentFractionGlobal,
+                percent: window.currentPercentGlobal,
+                chapter: window.currentChapterGlobal,
+                time: Date.now()
+            });
+            localStorage.setItem('kindle_bm_' + window.bookKey, JSON.stringify(bms));
+            window.showToast("Đã lưu đánh dấu!");
+            if (document.getElementById('bookmarks-content').style.display === 'block') window.renderBookmarks();
+        };
+        window.renderBookmarks = () => {
+            const container = document.getElementById('bookmark-list-area');
+            let bms = JSON.parse(localStorage.getItem('kindle_bm_' + window.bookKey) || '[]');
+            let html = `<div class="current-loc-info"><strong>Đang đọc:</strong> ${window.currentChapterGlobal} <br><span style="font-size:12px;">Tiến độ: ${window.currentPercentGlobal}%</span></div>`;
+            if (bms.length === 0) html += `<div style="text-align:center; color:var(--text-secondary); margin-top:30px; font-size:13px;">Chưa có đánh dấu nào.</div>`;
+            else {
+                bms.sort((a, b) => b.time - a.time).forEach(bm => {
+                    html += `<div class="bookmark-item"><div class="bm-info" onclick="viewInstance.goToFraction(${bm.fraction}); closeAllPanels();"><div class="bm-chapter">${bm.chapter}</div><div style="font-size:12px; color:var(--text-secondary);">Trang: ${bm.percent}%</div></div><button class="bm-delete" onclick="removeBookmark(${bm.time})">✕</button></div>`;
+                });
+            }
+            container.innerHTML = html;
+        };
+        window.removeBookmark = (time) => {
+            let bms = JSON.parse(localStorage.getItem('kindle_bm_' + window.bookKey) || '[]');
+            localStorage.setItem('kindle_bm_' + window.bookKey, JSON.stringify(bms.filter(b => b.time !== time)));
+            window.renderBookmarks();
+            window.showToast("Đã xóa");
+        };
+
+        loadBookData();
+    </script>
+
+    <script>
+        function togglePanel(id) {
+            const panel = document.getElementById(id);
+            if (panel.classList.contains('open')) {
+                closeAllPanels();
+                return;
+            }
+            closeAllPanels();
+            panel.classList.add('open');
+            const backdrop = document.getElementById('backdrop');
+            backdrop.style.display = 'block';
+            void backdrop.offsetWidth;
+            backdrop.classList.add('active');
+            if (id === 'toc-panel' && document.getElementById('bookmarks-content').style.display === 'block') window.renderBookmarks();
+        }
+        const downloadBtn = document.querySelector(".download-btn");
+        if (window.NativeShell) { 
+		downloadBtn.style.display = "none";
+	}
+        function closeAllPanels() {
+            document.querySelectorAll('.side-panel').forEach(p => p.classList.remove('open'));
+            const bd = document.getElementById('backdrop');
+            bd.classList.remove('active');
+            setTimeout(() => bd.style.display = 'none', 350);
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.panel-content[id$="-content"]').forEach(c => c.style.display = 'none');
+            document.querySelector(`[onclick="switchTab('${tabId}')"]`).classList.add('active');
+            document.getElementById(tabId + '-content').style.display = 'block';
+            if (tabId === 'bookmarks') window.renderBookmarks();
+        }
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+            else if (document.exitFullscreen) document.exitFullscreen();
+        }
+        window.exportToEpub = async function() {
+            if (!window.viewInstance || !window.viewInstance.book) {
+                window.showToast("Sách chưa được tải xong!");
+                return;
+            }
+            if (typeof JSZip === 'undefined') {
+                window.showToast("Lỗi: Không tải được thư viện nén!");
+                return;
+            }
+
+            // Hiển thị màn hình chờ có sẵn của bạn
+            window.showLoading("Đang trích xuất HTML và đóng gói EPUB...");
+
+            try {
+                const book = window.viewInstance.book;
+                const zip = new JSZip();
+
+                // 1. Trích xuất Metadata
+                const metadata = book.metadata || {};
+                let title = "Unknown_Title";
+                if (metadata.title) {
+                    title = typeof metadata.title === 'string' ? metadata.title : Object.values(metadata.title)[0];
+                }
+                let author = "Unknown_Author";
+                if (metadata.author) {
+                    const authorData = Array.isArray(metadata.author) ? metadata.author[0] : metadata.author;
+                    author = typeof authorData === 'string' ? authorData : (authorData.name || "Unknown Author");
+                }
+
+                // 2. Tạo khung sườn thư mục EPUB
+                zip.file("mimetype", "application/epub+zip");
+                zip.folder("META-INF").file("container.xml",
+                    `<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+    <rootfiles>
+        <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+    </rootfiles>
+</container>`
+                );
+
+                const oebps = zip.folder("OEBPS");
+                let opfManifest = '';
+                let opfSpine = '';
+
+                // 3. Trích xuất mã HTML
+                for (let i = 0; i < book.sections.length; i++) {
+                    const section = book.sections[i];
+                    const id = `section_${i}`;
+
+                    let href = section.id || `section_${i}.xhtml`;
+                    if (!href.endsWith('.xhtml') && !href.endsWith('.html')) {
+                        href += '.xhtml';
+                    }
+
+                    let htmlContent = "";
+                    if (section.createDocument) {
+                        const doc = await section.createDocument();
+                        htmlContent = new XMLSerializer().serializeToString(doc);
+                    }
+
+                    oebps.file(href, htmlContent);
+                    opfManifest += `        <item id="${id}" href="${href}" media-type="application/xhtml+xml"/>\n`;
+                    opfSpine += `        <itemref idref="${id}"/>\n`;
+                }
+
+                // 4. Tạo content.opf
+                // Hàm tạo UUID tương thích với mọi môi trường (kể cả HTTP hay file://)
+                const generateUUID = () => {
+                    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+                        return crypto.randomUUID();
+                    }
+                    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                        const r = Math.random() * 16 | 0,
+                            v = c === 'x' ? r : (r & 0x3 | 0x8);
+                        return v.toString(16);
+                    });
+                };
+                const pubId = generateUUID();
+
+                const opfContent = `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id">
+    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <dc:title>${title}</dc:title>
+        <dc:creator>${author}</dc:creator>
+        <dc:language>${metadata.language?.[0] || 'vi'}</dc:language>
+        <dc:identifier id="pub-id">urn:uuid:${pubId}</dc:identifier>
+    </metadata>
+    <manifest>
+${opfManifest}
+    </manifest>
+    <spine>
+${opfSpine}
+    </spine>
+</package>`;
+                oebps.file("content.opf", opfContent);
+
+                // 5. Nén và tải xuống
+                const blob = await zip.generateAsync({
+                    type: "blob",
+                    mimeType: "application/epub+zip"
+                });
+                const safeTitle = title.replace(/[\\/:*?"<>|]/g, "_");
+
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${safeTitle}.epub`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                window.hideLoading();
+                window.showToast("🎉 Xuất file EPUB thành công!");
+
+            } catch (e) {
+                console.error("Lỗi xuất EPUB:", e);
+                window.hideLoading();
+                window.showToast("❌ Lỗi xuất file: " + e.message);
+            }
+        };
+    </script>
+</body>
+
+</html>

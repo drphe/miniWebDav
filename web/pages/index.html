@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Thư viện sách v5.0</title>
+    <link rel="manifest" href="/manifest.json">
+    <meta id="themeColorMeta" name="theme-color" content="#202020">
+    <script>
+        (function() {
+            const isDark = (typeof window.NativeShell !== 'undefined') || window.matchMedia('(prefers-color-scheme: dark)').matches;
+            const metaTheme = document.getElementById('themeColorMeta');
+            if (isDark) {
+                document.documentElement.classList.add('dark-mode');
+                document.documentElement.classList.remove('light-mode');
+                if (metaTheme) metaTheme.setAttribute('content', '#000000');
+            } else {
+                document.documentElement.classList.remove('dark-mode');
+                document.documentElement.classList.add('light-mode');
+                if (metaTheme) metaTheme.setAttribute('content', '#202020');
+            }
+        })();
+    </script>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="icon" href="/icon.ico">
+    <link rel="mask-icon" href="/logo128x128.png" color="#000000">
+    <link rel="icon" type="image/png" href="/logo128x128.png">
+    <link rel="apple-touch-icon" href="/logo128x128.png">
+
+    <link rel="preload" href="/loading.gif" as="image">
+    <link rel="preload" href="/logo128x128.png" as="image">
+    <link rel="preload" href="/icon.ico" as="image">
+    <link rel="stylesheet" href="../../css/index.css?v=1.2.0">
+    <script src="../../js/monitor.js?v=1.1.1"></script>
+
+    <style>
+/* Thêm vào index.css */
+.modal .action-btn,
+.modal .action-btn * {
+    touch-action: manipulation; /* Ngăn double-tap zoom */
+    -webkit-tap-highlight-color: transparent;
+}
+
+.modal .action-btn:active {
+    transform: scale(0.95);
+}
+        /* 1. Ép navbar cho phép các phần tử rớt dòng */
+        .navbar {
+            flex-wrap: wrap;
+        }
+
+        /* 2. Định dạng lại thanh filter khi nằm trong navbar */
+        .library-filters {
+            width: 100%;
+            /* Bắt buộc chiếm 100% chiều ngang để rớt xuống dòng dưới cùng */
+            order: 99;
+            /* Đảm bảo thanh này luôn bị đẩy xuống dưới cùng của navbar */
+            gap: 12px;
+            overflow-x: auto;
+            white-space: nowrap;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        /* (Tùy chọn) Ẩn thanh cuộn ngang để gọn gàng hơn */
+        .library-filters::-webkit-scrollbar {
+            display: none;
+        }
+
+        /* Phủ kín toàn màn hình và đặt layer cao nhất */
+        .fullscreen-loading {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: var(--bg-main, #202020);
+            /* Có thể đổi màu nền tùy ý, hoặc dùng biến theme có sẵn */
+            z-index: 99999;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.4s ease-out, visibility 0.4s ease-out;
+            /* Hiệu ứng mờ dần khi ẩn */
+        }
+
+        /* Khối bọc nội dung căn giữa dọc */
+        .splash-content {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 30px;
+            /* Khoảng cách giữa logo và chữ loading */
+        }
+
+        /* Hiệu ứng nhịp đập nhẹ cho logo giống app */
+        .splash-logo {
+            width: 120px;
+            height: 120px;
+            border-radius: 24px;
+            /* Nếu logo hình vuông, có thể bo góc giống icon iOS */
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            animation: pulseLogo 2s infinite ease-in-out;
+        }
+
+        .splash-loading-text {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            color: var(--text, #ffffff);
+        }
+
+        /* Class hide được gọi từ JS để làm mờ trước khi tắt hẳn */
+        .fullscreen-loading.hide {
+            opacity: 0;
+            visibility: hidden;
+        }
+
+        /* Keyframe cho hiệu ứng đập (pulse) của logo */
+        @keyframes pulseLogo {
+            0% {
+                transform: scale(1);
+            }
+
+            50% {
+                transform: scale(1.05);
+            }
+
+            100% {
+                transform: scale(1);
+            }
+        }
+
+        /* Thích ứng với light mode theo script của bạn */
+        html.light-mode .fullscreen-loading {
+            background-color: #F2F2F7;
+        }
+
+        html.light-mode .splash-loading-text {
+            color: #1C1C1E;
+        }
+
+        .scroll-to-top {
+            position: fixed;
+            bottom: calc(20px + env(safe-area-inset-bottom));
+            right: 20px;
+            width: 44px;
+            height: 44px;
+            background-color: #007aff;
+            /* Màu xanh chuẩn iOS */
+            color: white;
+            border: none;
+            border-radius: 50%;
+            box-shadow: 0 4px 12px rgba(0, 122, 255, 0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            opacity: 0;
+            visibility: hidden;
+            transform: translateY(20px) scale(0.9);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 999;
+        }
+
+        .scroll-to-top.show {
+            opacity: 1;
+            visibility: visible;
+            transform: translateY(0) scale(1);
+        }
+
+        .scroll-to-top:active {
+            transform: translateY(0) scale(0.9);
+        }
+
+        body.dark-mode .scroll-to-top {
+            background-color: #0a84ff;
+            box-shadow: 0 4px 12px rgba(10, 132, 255, 0.3);
+        }
+
+        /* Style cho các nút hành động trong upload progress */
+        #uploadProgressList .action-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 10px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 12px;
+            font-weight: 600;
+            transition: all 0.2s;
+            border: none;
+            cursor: pointer;
+        }
+
+        #uploadProgressList .action-link.edit-btn {
+            background: var(--primary);
+            color: white;
+        }
+
+        #uploadProgressList .action-link.edit-btn:hover {
+            opacity: 0.8;
+            transform: scale(1.02);
+        }
+
+        #uploadProgressList .action-link.folder-btn {
+            background: #28a745;
+            color: white;
+        }
+
+        #uploadProgressList .action-link.folder-btn:hover {
+            opacity: 0.8;
+            transform: scale(1.02);
+        }
+
+        #uploadProgressList .file-status-wrapper {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        /* Thêm vào cuối file index.css */
+        #offlineOverlay {
+            background: var(--bg-main, #1C1C1E) !important;
+        }
+
+        body.light-mode #offlineOverlay {
+            background: #F2F2F7 !important;
+        }
+
+        body.dark-mode #offlineOverlay {
+            background: #1C1C1E !important;
+        }
+    </style>
+<style>body[data-manage="false"] .btn-upload, body[data-manage="false"] .manage-link { display: none; }</style>
+</head>
+
+<body data-manage="__WRITE_MODE__">
+    <div id="globalLoadingOverlay" class="fullscreen-loading">
+        <div class="splash-content">
+            <!-- Ảnh logo của bạn (có sẵn preload trong thẻ head) -->
+            <img src="/logo128x128.png" alt="Logo Thư viện" class="splash-logo">
+
+            <!-- Khối hiển thị trạng thái loading -->
+            <div class="splash-loading-text">
+                <img src="loading.gif" alt="Đang xử lý..." style="width:30px;">
+                <div style="opacity:0.9; font-size:0.9rem; margin-top: 8px;">Đang tải thư viện sách...</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="dataLoadingOverlay">
+        <img src="loading.gif" alt="Đang xử lý...">
+        <div style="opacity:0.9; font-size:0.9rem;"> Đang tải ...</div>
+    </div>
+
+    <nav class="navbar">
+        <div class="nav-left" onclick="goHome()">
+            <img src="/logo128x128.png" style="width: 24px;height: 24px;"><span> Thư viện Sách </span>
+        </div>
+        <!-- Nút Sắp xếp bằng icon -->
+        <div style="position: relative; display: inline-flex; margin: auto; margin-right: revert-layer; align-items: center; justify-content: flex-end;; width: 36px; height: 36px; border-radius: 8px; cursor: pointer;" title="Sắp xếp">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="11" y1="5" x2="11" y2="19"></line>
+                <polyline points="8 16 11 19 14 16"></polyline>
+                <path d="M4 7h4"></path>
+                <path d="M4 12h5"></path>
+                <path d="M4 17h6"></path>
+            </svg>
+
+            <!-- Thẻ select tàng hình phủ lên trên icon -->
+            <select id="sortSelect" onchange="doSort()" style="position: absolute; top: 0; right: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; appearance: none; -webkit-appearance: none;">
+                <option value="az">A-Z</option>
+                <option value="za">Z-A</option>
+                <option value="newest">Mới nhất</option>
+                <option value="oldest">Cũ nhất</option>
+                <option value="downloads">Tải nhiều</option>
+                <option value="relevance" disabled hidden style="display: none;">Độ chính xác</option>
+            </select>
+        </div>
+        <div class="mobile-menu-btn always-visible" onclick="toggleMobileMenu()">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+        </div>
+        <button class="mobile-menu-btn btn-upload" onclick="document.getElementById('uploadInput').click()" title="Tải sách lên server">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+        </button>
+        <div class="mobile-menu-btn always-visible changeView" onclick="setView('folder')">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+        </div>
+        <a class="mobile-menu-btn always-visible manage-link" href="/log" aria-label="Quản lý thư viện" title="Quản lý thư viện">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M10 15v6"/>
+            </svg>
+        </a>
+        <div class="nav-right" id="mobileTools">
+            <div class="search-container">
+                <input type="text" id="searchInput" autocomplete=off placeholder="Tìm kiếm sách, thư mục..." oninput="onSearchInputClear()" onkeypress="if(event.keyCode==13) executeSmartSearch()">
+                <button onclick="executeSmartSearch()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8" />
+                        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                </button>
+            </div>
+            <div class="hd-text">
+                <div class="hd-title">💡 Mẹo sử dụng</div>
+                <ul>
+                    <li>Nhập từ khóa & bấm <kbd>Enter</kbd> để tìm</li>
+                    <li>Dùng phím <kbd>←</kbd> <kbd>→</kbd> để chuyển trang</li>
+                </ul>
+            </div>
+        </div>
+        <div id="libraryFilters" class="library-filters" style="display: none;">
+        </div>
+    </nav>
+
+    <div class="container">
+        <div id="results"></div>
+    </div>
+
+    <div class="pagination-container" id="paginationContainer"></div>
+
+    <div id="bookModal" class="modal" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <span class="close-btn" onclick="closeModal()">&times;</span>
+            <div id="condensedHeader" class="condensed-header">
+                <div class="condensed-cover"></div>
+                <div class="condensed-actions"></div>
+            </div>
+            <div class="modal-body" id="modalBody">
+                <div class="modal-top">
+                    <div class="modal-left" id="modalCover"></div>
+                    <div class="modal-right">
+                        <h3 id="modalTitle">Tên sách</h3>
+
+                        <div class="meta-grid">
+                            <p id="modalAuthor"><b>Tác giả:</b></p>
+                            <p id="modalPublisher"><b>NXB:</b></p>
+                            <p id="modalCategory"><b>Thể loại:</b></p>
+                            <p id="modalKeyword"><b>Từ khóa:</b></p>
+                            <p id="modalFormat"><b>Định dạng:</b></p>
+                            <p id="modalSize"><b>Kích thước:</b></p>
+                            <p id="modalPages"><b>Số trang:</b></p>
+                            <p id="modalPublishDate"><b>Ngày XB:</b></p>
+                            <p id="modalFolder"><b>Thư mục:</b></p>
+                            <p id="modalTime"><b>Sửa lần cuối:</b></p>
+                            <p id="modalDownloads"><b>Lượt tải:</b></p>
+                        </div>
+
+                        <div class="modal-actions" style="">
+                            <button id="listenTTSBtn" class="action-btn" style="display: none; background-color: #FF9500; color: white;">
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                    <path d="M16.6582 9.28663C18.098 10.1865 18.8178 10.6364 19.0647 11.2124C19.2803 11.7155 19.2803 12.285 19.0647 12.788C18.8178 13.3641 18.098 13.814 16.6582 14.7138L9.896 18.9402C8.29805 19.9389 7.49907 20.4383 6.83973 20.3853C6.26501 20.3391 5.73818 20.0471 5.3944 19.5842C5 19.0532 5 18.111 5 16.2266V7.77381C5 5.88944 5 4.94725 5.3944 4.41622C5.73818 3.95334 6.26501 3.66135 6.83973 3.61515C7.49907 3.56214 8.29805 4.0615 9.896 5.06022L16.6582 9.28663Z" stroke="white" stroke-width="2" stroke-linejoin="round" />
+                                </svg>
+                            </button>
+                            <button id="modalUnzipBtn" class="action-btn" style="display: none; background-color: #FF9500; color: white;">
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" style="margin-right: 4px;">
+                                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                                    <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                                    <line x1="12" y1="22.08" x2="12" y2="12"></line>
+                                </svg>
+                            </button>
+                            <button id="modalReadBtn" class="action-btn btn-read" style="display: none;"><svg width="24" height="24" viewBox="0 0 25 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                    <path d="M20.582 3.01677L20.6168 4.01616L20.582 3.01677ZM17 3.48647L16.7132 2.52848L17 3.48647ZM14.1738 4.80178L13.6729 3.93627L13.6729 3.93627L14.1738 4.80178ZM4.4824 3.07391L4.42106 4.07203L4.4824 3.07391ZM7.5 3.48647L7.75515 2.51956L7.5 3.48647ZM10.7823 4.87448L10.3148 5.7585L10.7823 4.87448ZM14.1276 20.0683L14.598 20.9507V20.9507L14.1276 20.0683ZM17.5 18.6324L17.2449 17.6655L17.5 18.6324ZM20.4851 18.2218L20.5476 19.2199L20.4851 18.2218ZM10.8724 20.0683L10.402 20.9507L10.402 20.9507L10.8724 20.0683ZM7.5 18.6324L7.75515 17.6655L7.5 18.6324ZM4.51486 18.2218L4.45244 19.2199H4.45244L4.51486 18.2218ZM3.5 16.1426V4.99683H1.5V16.1426H3.5ZM23.5 16.1426V4.93222H21.5V16.1426H23.5ZM20.5472 2.01738C19.4056 2.05714 17.8905 2.17604 16.7132 2.52848L17.2868 4.44446C18.2034 4.17006 19.5012 4.05502 20.6168 4.01616L20.5472 2.01738ZM16.7132 2.52848C15.689 2.83509 14.5491 3.4292 13.6729 3.93627L14.6747 5.66728C15.5215 5.17721 16.4957 4.68129 17.2868 4.44446L16.7132 2.52848ZM4.42106 4.07203C5.38358 4.13119 6.45741 4.24558 7.24485 4.45337L7.75515 2.51956C6.76957 2.25949 5.53397 2.13665 4.54375 2.0758L4.42106 4.07203ZM7.24485 4.45337C8.17794 4.69959 9.34111 5.24363 10.3148 5.7585L11.2497 3.99046C10.2511 3.46243 8.92048 2.82707 7.75515 2.51956L7.24485 4.45337ZM14.598 20.9507C15.5862 20.424 16.7922 19.8534 17.7551 19.5993L17.2449 17.6655C16.0449 17.9821 14.668 18.647 13.6572 19.1858L14.598 20.9507ZM17.7551 19.5993C18.5335 19.3939 19.5924 19.2796 20.5476 19.2199L20.4227 17.2238C19.4391 17.2853 18.2199 17.4082 17.2449 17.6655L17.7551 19.5993ZM11.3428 19.1858C10.332 18.647 8.95512 17.9821 7.75515 17.6655L7.24485 19.5993C8.20778 19.8534 9.41383 20.424 10.402 20.9507L11.3428 19.1858ZM7.75515 17.6655C6.78013 17.4082 5.56092 17.2853 4.57728 17.2238L4.45244 19.2199C5.40764 19.2796 6.46645 19.3939 7.24485 19.5993L7.75515 17.6655ZM21.5 16.1426C21.5 16.6866 21.0443 17.1849 20.4227 17.2238L20.5476 19.2199C22.1436 19.1201 23.5 17.8206 23.5 16.1426H21.5ZM23.5 4.93222C23.5 3.33862 22.2283 1.95882 20.5472 2.01738L20.6168 4.01616C21.0792 4.00006 21.5 4.38091 21.5 4.93222H23.5ZM1.5 16.1426C1.5 17.8206 2.85636 19.1201 4.45244 19.2199L4.57728 17.2238C3.95573 17.1849 3.5 16.6866 3.5 16.1426H1.5ZM13.6572 19.1858C12.9384 19.569 12.0616 19.569 11.3428 19.1858L10.402 20.9507C11.7088 21.6473 13.2912 21.6473 14.598 20.9507L13.6572 19.1858ZM13.6729 3.93627C12.9283 4.36725 12.0013 4.38788 11.2497 3.99046L10.3148 5.7585C11.6843 6.48264 13.3428 6.43813 14.6747 5.66728L13.6729 3.93627ZM3.5 4.99683C3.5 4.4333 3.94114 4.04253 4.42106 4.07203L4.54375 2.0758C2.83146 1.97056 1.5 3.36401 1.5 4.99683H3.5Z" fill="currentColor" />
+                                    <path d="M12.5 5.5V20.5" stroke="#F2F2F2" stroke-width="2" />
+                                </svg> </button>
+                            <button id="modalOpenFolderBtn" class="action-btn btn-folder"><svg class="icon-svg" fill="currentColor" width="24" height="24" viewBox="0 0 24 24" style="margin-left:4px;">
+                                    <path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z" />
+                                </svg> </button>
+                            <a id="modalDownloadBtn" class="action-btn btn-download" href="#"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                    <path d="M12.5535 16.5061C12.4114 16.6615 12.2106 16.75 12 16.75C11.7894 16.75 11.5886 16.6615 11.4465 16.5061L7.44648 12.1311C7.16698 11.8254 7.18822 11.351 7.49392 11.0715C7.79963 10.792 8.27402 10.8132 8.55352 11.1189L11.25 14.0682V3C11.25 2.58579 11.5858 2.25 12 2.25C12.4142 2.25 12.75 2.58579 12.75 3V14.0682L15.4465 11.1189C15.726 10.8132 16.2004 10.792 16.5061 11.0715C16.8118 11.351 16.833 11.8254 16.5535 12.1311L12.5535 16.5061Z" fill="currentColor" />
+                                    <path d="M3.75 15C3.75 14.5858 3.41422 14.25 3 14.25C2.58579 14.25 2.25 14.5858 2.25 15V15.0549C2.24998 16.4225 2.24996 17.5248 2.36652 18.3918C2.48754 19.2919 2.74643 20.0497 3.34835 20.6516C3.95027 21.2536 4.70814 21.5125 5.60825 21.6335C6.47522 21.75 7.57754 21.75 8.94513 21.75H15.0549C16.4225 21.75 17.5248 21.75 18.3918 21.6335C19.2919 21.5125 20.0497 21.2536 20.6517 20.6516C21.2536 20.0497 21.5125 19.2919 21.6335 18.3918C21.75 17.5248 21.75 16.4225 21.75 15.0549V15C21.75 14.5858 21.4142 14.25 21 14.25C20.5858 14.25 20.25 14.5858 20.25 15C20.25 16.4354 20.2484 17.4365 20.1469 18.1919C20.0482 18.9257 19.8678 19.3142 19.591 19.591C19.3142 19.8678 18.9257 20.0482 18.1919 20.1469C17.4365 20.2484 16.4354 20.25 15 20.25H9C7.56459 20.25 6.56347 20.2484 5.80812 20.1469C5.07435 20.0482 4.68577 19.8678 4.40901 19.591C4.13225 19.3142 3.9518 18.9257 3.85315 18.1919C3.75159 17.4365 3.75 16.4354 3.75 15Z" fill="currentColor" />
+                                </svg> </a>
+                        </div>
+                    </div>
+                </div>
+                <div id="modalDescContainer" class="modal-desc-container" style="display: none;padding:14px;">
+                    <b>Giới thiệu:</b>
+                    <div id="modalDescription" class="modal-desc-text"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    </div>
+
+    <div id="uploadMultiModal" class="modal" onclick="closeUploadMultiModal()">
+        <div class="modal-content" onclick="event.stopPropagation()" style="max-width: 500px; padding: 24px;">
+            <span class="close-btn" id="uploadProgressCloseBtn" style="display:none;" onclick="closeUploadMultiModal()">&times;</span>
+            <h3 id="uploadProgressTitle" style="font-size: 18px; margin-bottom: 16px; color: var(--text);">🚀 Đang xử lý tải lên...</h3>
+            <div id="uploadProgressList" style="max-height: 350px; overflow-y: auto; margin-bottom: 20px;"></div>
+            <div id="uploadActionContainer" style="display: none; justify-content: center;">
+                <button class="action-btn btn-folder" onclick="closeUploadMultiModal();;" style="width: 100%;">📁 Đóng</button>
+            </div>
+        </div>
+    </div>
+    <button id="scrollToTopBtn" class="scroll-to-top" onclick="scrollToTop()" title="Lên đầu trang">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="18 15 12 9 6 15"></polyline>
+        </svg>
+    </button>
+    <div class="view-controls" style="display:none;">
+        <input type="file" id="uploadInput" accept=".epub,.pdf,.prc,.mobi,.azw3,.rar,.zip" multiple style="display: none;" onchange="handleUpload(event)">
+    </div>
+
+    <script>
+        const MAX_FILES = parseInt('__MAX_UPLOAD_FILES__') || 5;
+        const MAX_SIZE_FILES = 2048;
+        const api_key = '__ENCRYPT_KEY__';
+        const serverId = '__SERVER_ID__';
+        const USE_TTS = ('__USE_TTS_PLUGIN__' == '1') ? 1 : 0;
+        // Tìm thẻ ul nằm trong khối hướng dẫn
+        const hdUploadList = document.querySelector(".hd-text ul");
+
+        if (hdUploadList) {
+            hdUploadList.insertAdjacentHTML('beforeend', `<li>Chia sẻ tối đa <kbd>${MAX_FILES}</kbd> tệp/lần/2GB</li>`);
+        }
+
+        function toggleRelevanceOption(show) {
+            document.querySelectorAll('select').forEach(sel => {
+                let relOpt = sel.querySelector('option[value="relevance"]');
+                if (show) {
+                    if (!relOpt) {
+                        let newOpt = document.createElement('option');
+                        newOpt.value = "relevance";
+                        newOpt.text = "Độ chính xác";
+                        sel.insertBefore(newOpt, sel.firstChild);
+                    }
+                } else {
+                    if (relOpt) {
+                        relOpt.remove();
+                    }
+                }
+            });
+        }
+
+        function executeSmartSearch() {
+            var searchVal = document.getElementById('searchInput').value.trim();
+            if (searchVal !== "") {
+                toggleRelevanceOption(true);
+                document.querySelectorAll('select').forEach(sel => sel.value = "relevance");
+                // Cập nhật biến State và LocalStorage
+                if (typeof currentSort !== 'undefined') currentSort = "relevance";
+                localStorage.setItem('bookSort', 'relevance');
+            } else {
+                toggleRelevanceOption(false);
+                document.querySelectorAll('select').forEach(sel => {
+                    if (sel.value === "relevance" || !sel.value) {
+                        sel.value = "newest";
+                    }
+                });
+                // Cập nhật biến State và LocalStorage về mặc định
+                if (typeof currentSort !== 'undefined') currentSort = "newest";
+                localStorage.setItem('bookSort', 'newest');
+            }
+            if (typeof doSearch === 'function') doSearch();
+        }
+
+        function onSearchInputClear() {
+            var searchVal = document.getElementById('searchInput').value.trim();
+            if (searchVal === "") {
+                if (typeof currentQuery !== 'undefined') currentQuery = "";
+
+                toggleRelevanceOption(false);
+                document.querySelectorAll('select').forEach(sel => {
+                    if (sel.value === "relevance" || !sel.value) {
+                        sel.value = "newest";
+                    }
+                });
+                // Cập nhật biến State và LocalStorage về mặc định
+                if (typeof currentSort !== 'undefined') currentSort = "newest";
+                localStorage.setItem('bookSort', 'newest');
+
+                //if (typeof doSearch === 'function') doSearch();
+            }
+        }
+    </script>
+
+    <script src="../../js/main.js?v=rust-0.1.0"></script>
+
+    <div id="customContextMenu" class="custom-context-menu">
+        <div id="ctxListen" class="ctx-item" style="display: none;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2">
+                <path d="M16.6582 9.28663C18.098 10.1865 18.8178 10.6364 19.0647 11.2124C19.2803 11.7155 19.2803 12.285 19.0647 12.788C18.8178 13.3641 18.098 13.814 16.6582 14.7138L9.896 18.9402C8.29805 19.9389 7.49907 20.4383 6.83973 20.3853C6.26501 20.3391 5.73818 20.0471 5.3944 19.5842C5 19.0532 5 18.111 5 16.2266V7.77381C5 5.88944 5 4.94725 5.3944 4.41622C5.73818 3.95334 6.26501 3.66135 6.83973 3.61515C7.49907 3.56214 8.29805 4.0615 9.896 5.06022L16.6582 9.28663Z" />
+            </svg>
+            Nghe sách
+        </div>
+        <div id="ctxUnzip" class="ctx-item" style="display: none;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2">
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                <line x1="12" y1="22.08" x2="12" y2="12"></line>
+            </svg>
+            Xem tệp
+        </div>
+        <div id="ctxRead" class="ctx-item" style="display: none;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+            </svg>
+            Đọc sách
+        </div>
+        <div id="ctxFolder" class="ctx-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="var(--primary)">
+                <path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z" />
+            </svg>
+            Thư mục
+        </div>
+        <div id="ctxDownload" class="ctx-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="var(--primary)">
+                <path d="M12.5535 16.5061C12.4114 16.6615 12.2106 16.75 12 16.75C11.7894 16.75 11.5886 16.6615 11.4465 16.5061L7.44648 12.1311C7.16698 11.8254 7.18822 11.351 7.49392 11.0715C7.79963 10.792 8.27402 10.8132 8.55352 11.1189L11.25 14.0682V3C11.25 2.58579 11.5858 2.25 12 2.25C12.4142 2.25 12.75 2.58579 12.75 3V14.0682L15.4465 11.1189C15.726 10.8132 16.2004 10.792 16.5061 11.0715C16.8118 11.351 16.833 11.8254 16.5535 12.1311L12.5535 16.5061Z" />
+                <path d="M3.75 15C3.75 14.5858 3.41422 14.25 3 14.25C2.58579 14.25 2.25 14.5858 2.25 15V15.0549C2.24998 16.4225 2.24996 17.5248 2.36652 18.3918C2.48754 19.2919 2.74643 20.0497 3.34835 20.6516C3.95027 21.2536 4.70814 21.5125 5.60825 21.6335C6.47522 21.75 7.57754 21.75 8.94513 21.75H15.0549C16.4225 21.75 17.5248 21.75 18.3918 21.6335C19.2919 21.5125 20.0497 21.2536 20.6517 20.6516C21.2536 20.0497 21.5125 19.2919 21.6335 18.3918C21.75 17.5248 21.75 16.4225 21.75 15.0549V15C21.75 14.5858 21.4142 14.25 21 14.25C20.5858 14.25 20.25 14.5858 20.25 15C20.25 16.4354 20.2484 17.4365 20.1469 18.1919C20.0482 18.9257 19.8678 19.3142 19.591 19.591C19.3142 19.8678 18.9257 20.0482 18.1919 20.1469C17.4365 20.2484 16.4354 20.25 15 20.25H9C7.56459 20.25 6.56347 20.2484 5.80812 20.1469C5.07435 20.0482 4.68577 19.8678 4.40901 19.591C4.13225 19.3142 3.9518 18.9257 3.85315 18.1919C3.75159 17.4365 3.75 16.4354 3.75 15Z" />
+            </svg>
+            Tải sách
+        </div>
+        <div id="ctxEdit" class="ctx-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2">
+                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+            </svg>
+            Sửa thông tin
+        </div>
+        <div id="ctxDelete" class="ctx-item" style="color: var(--danger); border-top: 1px solid var(--border); margin-top: 4px; padding-top: 10px;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+            </svg>
+            Xóa sách
+        </div>
+    </div>
+</body>
+
+</html>

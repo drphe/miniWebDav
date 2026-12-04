@@ -1,0 +1,6 @@
+/target/
+/dist/*
+!/dist/EbookServer-Rust-*-windows-x64.zip
+/ebookserver.json
+/data/
+__pycache__/

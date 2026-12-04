@@ -1,0 +1,534 @@
+/* Fallback từ Google Fonts nếu file local không có */
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif:ital,wght@0,400;0,700;1,400;1,700&display=swap');
+
+/* Thêm font dự phòng cho VNI */
+@font-face {
+    font-family: 'VNI-Times-fallback';
+    src: local('Times New Roman'), local('Times'), local('Noto Serif');
+    /* Font hệ thống gần giống */
+}
+/* Font dự phòng cho sách cũ VNI */
+@font-face {
+    font-family: 'VNI-Times';
+    src: url('../fonts/VNI-Times.ttf') format('truetype');
+    font-weight: normal;
+    font-style: normal;
+}
+
+/* Font dự phòng cho sách cũ TCVN3 (ABC) */
+@font-face {
+    font-family: '.VnTime';
+    src: url('../fonts/VnTime.ttf') format('truetype');
+    font-weight: normal;
+    font-style: normal;
+}
+/* ==========================================
+   Helvetica Font - Cài đặt thủ công
+========================================== */
+/* Helvetica Regular (Thường) */
+@font-face {
+    font-family: 'Helvetica';
+    font-style: normal;
+    font-weight: 400;
+    src: local('Helvetica'), local('Helvetica Neue'), local('Helvetica-Regular'),
+        url('../../fonts/Helvetica-Regular.woff2') format('woff2'),
+        url('../../fonts/Helvetica-Regular.woff') format('woff');
+    font-display: swap;
+}
+
+/* Helvetica Italic (Nghiêng) */
+@font-face {
+    font-family: 'Helvetica';
+    font-style: italic;
+    font-weight: 400;
+    src: local('Helvetica Italic'), local('Helvetica Neue Italic'), local('Helvetica-Italic'),
+        url('../../fonts/Helvetica-Italic.woff2') format('woff2'),
+        url('../../fonts/Helvetica-Italic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Helvetica Bold (In đậm) */
+@font-face {
+    font-family: 'Helvetica';
+    font-style: normal;
+    font-weight: 700;
+    src: local('Helvetica Bold'), local('Helvetica Neue Bold'), local('Helvetica-Bold'),
+        url('../../fonts/Helvetica-Bold.woff2') format('woff2'),
+        url('../../fonts/Helvetica-Bold.woff') format('woff');
+    font-display: swap;
+}
+
+/* Helvetica Bold Italic (In đậm nghiêng) */
+@font-face {
+    font-family: 'Helvetica';
+    font-style: italic;
+    font-weight: 700;
+    src: local('Helvetica Bold Italic'), local('Helvetica Neue Bold Italic'), local('Helvetica-BoldItalic'),
+        url('../../fonts/Helvetica-BoldItalic.woff2') format('woff2'),
+        url('../../fonts/Helvetica-BoldItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Inter Font - Local */
+@font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 300;
+    src: local('Inter Light'), local('Inter-Light'),
+        url('../../fonts/Inter-Light.woff2') format('woff2'),
+        url('../../fonts/Inter-Light.woff') format('woff');
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 400;
+    src: local('Inter Regular'), local('Inter-Regular'),
+        url('../../fonts/Inter-Regular.woff2') format('woff2'),
+        url('../../fonts/Inter-Regular.woff') format('woff');
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 500;
+    src: local('Inter Medium'), local('Inter-Medium'),
+        url('../../fonts/Inter-Medium.woff2') format('woff2'),
+        url('../../fonts/Inter-Medium.woff') format('woff');
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 600;
+    src: local('Inter SemiBold'), local('Inter-SemiBold'),
+        url('../../fonts/Inter-SemiBold.woff2') format('woff2'),
+        url('../../fonts/Inter-SemiBold.woff') format('woff');
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 700;
+    src: local('Inter Bold'), local('Inter-Bold'),
+        url('../../fonts/Inter-Bold.woff2') format('woff2'),
+        url('../../fonts/Inter-Bold.woff') format('woff');
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 600;
+    src: local('Inter Bold'), local('Inter-Bold'),
+        url('../../fonts/Inter-BoldItalic.woff2') format('woff2'),
+        url('../../fonts/Inter-BoldItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Roboto Font - Local */
+@font-face {
+    font-family: 'Roboto';
+    font-style: normal;
+    font-weight: 300;
+    src: local('Roboto Light'), local('Roboto-Light'),
+        url('../../fonts/Roboto-Light.woff2') format('woff2'),
+        url('../../fonts/Roboto-Light.woff') format('woff');
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Roboto';
+    font-style: normal;
+    font-weight: 400;
+    src: local('Roboto Regular'), local('Roboto-Regular'),
+        url('../../fonts/Roboto-Regular.woff2') format('woff2'),
+        url('../../fonts/Roboto-Regular.woff') format('woff');
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Roboto';
+    font-style: normal;
+    font-weight: 500;
+    src: local('Roboto Medium'), local('Roboto-Medium'),
+        url('../../fonts/Roboto-Medium.woff2') format('woff2'),
+        url('../../fonts/Roboto-Medium.woff') format('woff');
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Roboto';
+    font-style: normal;
+    font-weight: 700;
+    src: local('Roboto Bold'), local('Roboto-Bold'),
+        url('../../fonts/Roboto-Bold.woff2') format('woff2'),
+        url('../../fonts/Roboto-Bold.woff') format('woff');
+    font-display: swap;
+}
+
+/* ==========================================
+   Lora Font - Local (Chuyên Ebook nghệ thuật)
+========================================== */
+/* Lora Bold */
+@font-face {
+    font-family: 'Lora';
+    font-style: normal;
+    font-weight: 700;
+    src: local('Lora Bold'), local('Lora-Bold'),
+        url('../../fonts/Lora-Bold.woff2') format('woff2'),
+        url('../../fonts/Lora-Bold.woff') format('woff');
+    font-display: swap;
+}
+
+/* Lora Bold Italic */
+@font-face {
+    font-family: 'Lora';
+    font-style: italic;
+    font-weight: 700;
+    src: local('Lora Bold Italic'), local('Lora-BoldItalic'),
+        url('../../fonts/Lora-BoldItalic.woff2') format('woff2'),
+        url('../../fonts/Lora-BoldItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Lora Italic */
+@font-face {
+    font-family: 'Lora';
+    font-style: italic;
+    font-weight: 400;
+    src: local('Lora Italic'), local('Lora-Italic'),
+        url('../../fonts/Lora-Italic.woff2') format('woff2'),
+        url('../../fonts/Lora-Italic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Lora Medium */
+@font-face {
+    font-family: 'Lora';
+    font-style: normal;
+    font-weight: 500;
+    src: local('Lora Medium'), local('Lora-Medium'),
+        url('../../fonts/Lora-Medium.woff2') format('woff2'),
+        url('../../fonts/Lora-Medium.woff') format('woff');
+    font-display: swap;
+}
+
+/* Lora Medium Italic */
+@font-face {
+    font-family: 'Lora';
+    font-style: italic;
+    font-weight: 500;
+    src: local('Lora Medium Italic'), local('Lora-MediumItalic'),
+        url('../../fonts/Lora-MediumItalic.woff2') format('woff2'),
+        url('../../fonts/Lora-MediumItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Lora Regular */
+@font-face {
+    font-family: 'Lora';
+    font-style: normal;
+    font-weight: 400;
+    src: local('Lora Regular'), local('Lora-Regular'),
+        url('../../fonts/Lora-Regular.woff2') format('woff2'),
+        url('../../fonts/Lora-Regular.woff') format('woff');
+    font-display: swap;
+}
+
+/* Lora SemiBold */
+@font-face {
+    font-family: 'Lora';
+    font-style: normal;
+    font-weight: 600;
+    src: local('Lora SemiBold'), local('Lora-SemiBold'),
+        url('../../fonts/Lora-SemiBold.woff2') format('woff2'),
+        url('../../fonts/Lora-SemiBold.woff') format('woff');
+    font-display: swap;
+}
+
+/* Lora SemiBold Italic */
+@font-face {
+    font-family: 'Lora';
+    font-style: italic;
+    font-weight: 600;
+    src: local('Lora SemiBold Italic'), local('Lora-SemiBoldItalic'),
+        url('../../fonts/Lora-SemiBoldItalic.woff2') format('woff2'),
+        url('../../fonts/Lora-SemiBoldItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* ==========================================
+   Merriweather Font - Local (Rõ nét, dễ đọc)
+========================================== */
+/* Merriweather Black */
+@font-face {
+    font-family: 'Merriweather';
+    font-style: normal;
+    font-weight: 900;
+    src: local('Merriweather Black'), local('Merriweather-Black'),
+        url('../../fonts/Merriweather-Black.woff2') format('woff2'),
+        url('../../fonts/Merriweather-Black.woff') format('woff');
+    font-display: swap;
+}
+
+/* Merriweather Black Italic */
+@font-face {
+    font-family: 'Merriweather';
+    font-style: italic;
+    font-weight: 900;
+    src: local('Merriweather Black Italic'), local('Merriweather-BlackItalic'),
+        url('../../fonts/Merriweather-BlackItalic.woff2') format('woff2'),
+        url('../../fonts/Merriweather-BlackItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Merriweather Bold */
+@font-face {
+    font-family: 'Merriweather';
+    font-style: normal;
+    font-weight: 700;
+    src: local('Merriweather Bold'), local('Merriweather-Bold'),
+        url('../../fonts/Merriweather-Bold.woff2') format('woff2'),
+        url('../../fonts/Merriweather-Bold.woff') format('woff');
+    font-display: swap;
+}
+
+/* Merriweather Bold Italic */
+@font-face {
+    font-family: 'Merriweather';
+    font-style: italic;
+    font-weight: 700;
+    src: local('Merriweather Bold Italic'), local('Merriweather-BoldItalic'),
+        url('../../fonts/Merriweather-BoldItalic.woff2') format('woff2'),
+        url('../../fonts/Merriweather-BoldItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Merriweather Italic */
+@font-face {
+    font-family: 'Merriweather';
+    font-style: italic;
+    font-weight: 400;
+    src: local('Merriweather Italic'), local('Merriweather-Italic'),
+        url('../../fonts/Merriweather-Italic.woff2') format('woff2'),
+        url('../../fonts/Merriweather-Italic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Merriweather Light */
+@font-face {
+    font-family: 'Merriweather';
+    font-style: normal;
+    font-weight: 300;
+    src: local('Merriweather Light'), local('Merriweather-Light'),
+        url('../../fonts/Merriweather-Light.woff2') format('woff2'),
+        url('../../fonts/Merriweather-Light.woff') format('woff');
+    font-display: swap;
+}
+
+/* Merriweather Light Italic */
+@font-face {
+    font-family: 'Merriweather';
+    font-style: italic;
+    font-weight: 300;
+    src: local('Merriweather Light Italic'), local('Merriweather-LightItalic'),
+        url('../../fonts/Merriweather-LightItalic.woff2') format('woff2'),
+        url('../../fonts/Merriweather-LightItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Merriweather Regular */
+@font-face {
+    font-family: 'Merriweather';
+    font-style: normal;
+    font-weight: 400;
+    src: local('Merriweather Regular'), local('Merriweather-Regular'),
+        url('../../fonts/Merriweather-Regular.woff2') format('woff2'),
+        url('../../fonts/Merriweather-Regular.woff') format('woff');
+    font-display: swap;
+}
+
+
+/* ==========================================
+   Literata Font - Local (Font chuẩn Google Play Books)
+========================================== */
+/* Literata Black */
+@font-face {
+    font-family: 'Literata';
+    font-style: normal;
+    font-weight: 900;
+    src: local('Literata Black'), local('Literata-Black'),
+        url('../../fonts/Literata-Black.woff2') format('woff2'),
+        url('../../fonts/Literata-Black.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata Black Italic */
+@font-face {
+    font-family: 'Literata';
+    font-style: italic;
+    font-weight: 900;
+    src: local('Literata Black Italic'), local('Literata-BlackItalic'),
+        url('../../fonts/Literata-BlackItalic.woff2') format('woff2'),
+        url('../../fonts/Literata-BlackItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata Bold */
+@font-face {
+    font-family: 'Literata';
+    font-style: normal;
+    font-weight: 700;
+    src: local('Literata Bold'), local('Literata-Bold'),
+        url('../../fonts/Literata-Bold.woff2') format('woff2'),
+        url('../../fonts/Literata-Bold.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata Bold Italic */
+@font-face {
+    font-family: 'Literata';
+    font-style: italic;
+    font-weight: 700;
+    src: local('Literata Bold Italic'), local('Literata-BoldItalic'),
+        url('../../fonts/Literata-BoldItalic.woff2') format('woff2'),
+        url('../../fonts/Literata-BoldItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata ExtraBold */
+@font-face {
+    font-family: 'Literata';
+    font-style: normal;
+    font-weight: 800;
+    src: local('Literata ExtraBold'), local('Literata-ExtraBold'),
+        url('../../fonts/Literata-ExtraBold.woff2') format('woff2'),
+        url('../../fonts/Literata-ExtraBold.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata ExtraBold Italic */
+@font-face {
+    font-family: 'Literata';
+    font-style: italic;
+    font-weight: 800;
+    src: local('Literata ExtraBold Italic'), local('Literata-ExtraBoldItalic'),
+        url('../../fonts/Literata-ExtraBoldItalic.woff2') format('woff2'),
+        url('../../fonts/Literata-ExtraBoldItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata ExtraLight */
+@font-face {
+    font-family: 'Literata';
+    font-style: normal;
+    font-weight: 200;
+    src: local('Literata ExtraLight'), local('Literata-ExtraLight'),
+        url('../../fonts/Literata-ExtraLight.woff2') format('woff2'),
+        url('../../fonts/Literata-ExtraLight.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata ExtraLight Italic */
+@font-face {
+    font-family: 'Literata';
+    font-style: italic;
+    font-weight: 200;
+    src: local('Literata ExtraLight Italic'), local('Literata-ExtraLightItalic'),
+        url('../../fonts/Literata-ExtraLightItalic.woff2') format('woff2'),
+        url('../../fonts/Literata-ExtraLightItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata Italic */
+@font-face {
+    font-family: 'Literata';
+    font-style: italic;
+    font-weight: 400;
+    src: local('Literata Italic'), local('Literata-Italic'),
+        url('../../fonts/Literata-Italic.woff2') format('woff2'),
+        url('../../fonts/Literata-Italic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata Light */
+@font-face {
+    font-family: 'Literata';
+    font-style: normal;
+    font-weight: 300;
+    src: local('Literata Light'), local('Literata-Light'),
+        url('../../fonts/Literata-Light.woff2') format('woff2'),
+        url('../../fonts/Literata-Light.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata Light Italic */
+@font-face {
+    font-family: 'Literata';
+    font-style: italic;
+    font-weight: 300;
+    src: local('Literata Light Italic'), local('Literata-LightItalic'),
+        url('../../fonts/Literata-LightItalic.woff2') format('woff2'),
+        url('../../fonts/Literata-LightItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata Medium */
+@font-face {
+    font-family: 'Literata';
+    font-style: normal;
+    font-weight: 500;
+    src: local('Literata Medium'), local('Literata-Medium'),
+        url('../../fonts/Literata-Medium.woff2') format('woff2'),
+        url('../../fonts/Literata-Medium.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata Medium Italic */
+@font-face {
+    font-family: 'Literata';
+    font-style: italic;
+    font-weight: 500;
+    src: local('Literata Medium Italic'), local('Literata-MediumItalic'),
+        url('../../fonts/Literata-MediumItalic.woff2') format('woff2'),
+        url('../../fonts/Literata-MediumItalic.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata Regular */
+@font-face {
+    font-family: 'Literata';
+    font-style: normal;
+    font-weight: 400;
+    src: local('Literata Regular'), local('Literata-Regular'),
+        url('../../fonts/Literata-Regular.woff2') format('woff2'),
+        url('../../fonts/Literata-Regular.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata SemiBold */
+@font-face {
+    font-family: 'Literata';
+    font-style: normal;
+    font-weight: 600;
+    src: local('Literata SemiBold'), local('Literata-SemiBold'),
+        url('../../fonts/Literata-SemiBold.woff2') format('woff2'),
+        url('../../fonts/Literata-SemiBold.woff') format('woff');
+    font-display: swap;
+}
+
+/* Literata SemiBold Italic */
+@font-face {
+    font-family: 'Literata';
+    font-style: italic;
+    font-weight: 600;
+    src: local('Literata SemiBold Italic'), local('Literata-SemiBoldItalic'),
+        url('../../fonts/Literata-SemiBoldItalic.woff2') format('woff2'),
+        url('../../fonts/Literata-SemiBoldItalic.woff') format('woff');
+    font-display: swap;
+}

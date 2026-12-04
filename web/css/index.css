@@ -1,0 +1,1668 @@
+/* index.css */
+html.dark-mode {
+    --primary: #007AFF;
+    --primary-hover: #0056b3;
+    --bg: #101010;
+    --text: #F2F2F7;
+    --card-bg: #1C1C1E;
+    --border: #38383A;
+    --nav-bg: #202020;
+    --breadcrumb-bg: #1C1C1E;
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.2);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
+    --overlay-bg: rgba(0, 0, 0, 0.85);
+    --danger: red;
+}
+
+/* Thêm đoạn này để làm sạch bộ theme light mặc định */
+html.light-mode {
+    --primary: #007AFF;
+    --primary-hover: #0056b3;
+    --bg: #F2F2F7;
+    --text: #1C1C1E;
+    --card-bg: #FFFFFF;
+    --border: #E5E5EA;
+    --nav-bg: rgba(255, 255, 255, 0.85);
+    --breadcrumb-bg: #FFFFFF;
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.04);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.08);
+    --overlay-bg: rgba(242, 242, 247, 0.85);
+    --danger: red;
+}
+
+html.modal-open,
+body.modal-open {
+    overflow: hidden !important;
+}
+
+html {
+    background: var(--bg);
+}
+
+@keyframes slideInRight {
+    from {
+        transform: translateX(100%);
+    }
+
+    to {
+        transform: translateX(0);
+    }
+}
+
+::-webkit-scrollbar-track {
+    box-shadow: inset 0 0 0 grey;
+    border-radius: 1px;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #ccc;
+    border-radius: 10px
+}
+
+::-webkit-scrollbar {
+    width: 1px;
+    height: 1px;
+    background: transparent;
+}
+
+.modal-content {
+    background: var(--card-bg);
+    border-radius: 24px;
+    max-width: 680px;
+    /* Nới rộng từ 540px lên 680px */
+    width: 100%;
+    position: relative;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
+    animation: modalFade 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    border: 1px solid var(--border);
+    max-height: 90vh;
+    /* Tránh modal tràn màn hình */
+    display: flex;
+    flex-direction: column;
+}
+
+.modal-top {
+    display: flex;
+    gap: 24px;
+    padding: 32px 24px 24px;
+    overflow-y: auto;
+    /* Cho phép cuộn nếu màn hình nhỏ */
+}
+
+.modal-left {
+    width: 180px;
+    margin: auto;
+    /* To ảnh bìa lên chút */
+    height: 260px;
+    background: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 48px;
+    flex-shrink: 0;
+    box-shadow: var(--shadow-md);
+}
+
+/* Thêm class lưới để chia cột thông tin */
+.meta-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 12px;
+    margin-top: 8px;
+}
+
+/* Container cho phần tóm tắt */
+.modal-desc-container {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px dashed var(--border);
+    padding-top: 12px;
+}
+
+.modal-desc-container b {
+    color: var(--text);
+    font-size: 14px;
+}
+
+.modal-desc-text {
+    font-size: 14px;
+    color: #64748B;
+    line-height: 1.6;
+    max-height: calc(100vh - 540px);
+    overflow-y: auto;
+    padding-right: 6px;
+    text-align: justify;
+}
+
+body.dark-mode .modal-desc-text {
+    color: #94A3B8;
+}
+
+body.dark-mode {
+    --bg: #000000;
+    --text: #F2F2F7;
+    --card-bg: #1C1C1E;
+    --border: #38383A;
+    --nav-bg: #202020;
+    --breadcrumb-bg: #1C1C1E;
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.2);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
+    --overlay-bg: rgba(0, 0, 0, 0.85);
+    /* Giữ màu tối cho theme Dark */
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+body {
+    background: var(--bg);
+    padding-top: 80px;
+    padding-bottom: 60px;
+    color: var(--text);
+    transition: background 0.3s ease, color 0.3s ease;
+}
+
+.fullscreen-loading {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: var(--overlay-bg);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    transition: opacity 0.4s ease, visibility 0.4s ease;
+    opacity: 1;
+    visibility: visible;
+}
+
+.fullscreen-loading.hide {
+    opacity: 0;
+    visibility: hidden;
+}
+
+.spinner {
+    width: 60px;
+    height: 60px;
+    border: 5px solid rgba(0, 122, 255, 0.2);
+    border-top: 5px solid var(--primary);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+    0% {
+        transform: rotate(0deg);
+    }
+
+    100% {
+        transform: rotate(360deg);
+    }
+}
+
+.loading-text {
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: 0.5px;
+    background: var(--card-bg);
+    padding: 8px 20px;
+    border-radius: 40px;
+    box-shadow: var(--shadow-sm);
+    border: 1px solid var(--border);
+}
+
+/* Lớp phủ chứa ảnh loading.gif khi fetch dữ liệu */
+#dataLoadingOverlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: var(--overlay-bg);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 1005;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+#dataLoadingOverlay.show {
+    opacity: 1;
+    visibility: visible;
+}
+
+#dataLoadingOverlay img {
+    width: 30px;
+    /* Có thể tùy chỉnh kích thước ảnh gif */
+    height: 30px;
+}
+
+.navbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    background: var(--nav-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 28px;
+    z-index: 1000;
+    transition: all 0.3s ease;
+}
+
+.nav-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 18px;
+    font-weight: 700;
+    cursor: pointer;
+    color: var(--text);
+    letter-spacing: -0.5px;
+}
+
+.nav-left:hover {
+    color: var(--primary);
+}
+
+.nav-left svg {
+    color: var(--primary);
+}
+
+.nav-right {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.search-container {
+    display: flex;
+    align-items: center;
+    background: var(--card-bg);
+    border-radius: 24px;
+    padding: 6px 16px;
+    border: 1px solid var(--border);
+    transition: border-color 0.2s, box-shadow 0.2s;
+    width: 250px;
+}
+
+.search-container:focus-within {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.1);
+}
+
+.search-container input {
+    border: none;
+    background: transparent;
+    outline: none;
+    padding: 4px;
+    font-size: 14px;
+    width: 100%;
+    color: var(--text);
+}
+
+.search-container button {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    font-size: 16px;
+    color: #8E8E93;
+    transition: color 0.2s;
+    display: flex;
+    align-items: center;
+}
+
+.search-container button:hover {
+    color: var(--primary);
+}
+
+select {
+    padding: 6px 14px;
+    min-width: 120px;
+    border-radius: 24px;
+    border: 1px solid var(--border);
+    outline: none;
+    background: var(--card-bg);
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text);
+}
+
+select {
+    -moz-appearance: none;
+    -webkit-appearance: none;
+    appearance: none;
+    /* Đã sửa style='fill:white' thành fill='black' */
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 285 285'><path d='M282 76.5l-14.2-14.3a9 9 0 0 0-13.1 0L142.5 174.4 30.3 62.2a9 9 0 0 0-13.2 0L3 76.5a9 9 0 0 0 0 13.1l133 133a9 9 0 0 0 13.1 0l133-133a9 9 0 0 0 0-13z' fill='black'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right .7em top 50%;
+    background-size: .65em auto;
+    padding-right: 2.5em;
+}
+
+@media (prefers-color-scheme: dark) {
+    select {
+        /* Tráo đổi sang icon có fill='white' */
+        background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 285 285'><path d='M282 76.5l-14.2-14.3a9 9 0 0 0-13.1 0L142.5 174.4 30.3 62.2a9 9 0 0 0-13.2 0L3 76.5a9 9 0 0 0 0 13.1l133 133a9 9 0 0 0 13.1 0l133-133a9 9 0 0 0 0-13z' fill='white'/></svg>");
+    }
+}
+
+.view-controls {
+    display: flex;
+    gap: 4px;
+    background: var(--border);
+    padding: 4px;
+    border-radius: 24px;
+    align-items: center;
+}
+
+.view-controls button {
+    background: transparent;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 20px;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-size: 14px;
+    color: #8E8E93;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.view-controls button.active {
+    background: var(--card-bg);
+    box-shadow: var(--shadow-sm);
+    color: var(--primary);
+}
+
+.view-controls button:hover:not(.active) {
+    opacity: 0.8;
+}
+
+.btn-upload {
+    margin-right: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: transparent;
+}
+
+.container {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 10px 28px;
+    padding-top: 30px;
+}
+
+/* Cố định breadcrumb khi ở folder view */
+.folder-view-fixed .breadcrumb {
+    position: sticky;
+    top: 70px;
+    z-index: 100;
+    background: var(--breadcrumb-bg);
+    backdrop-filter: blur(8px);
+}
+
+.breadcrumb {
+    padding: 8px;
+    font-size: 14px;
+    overflow-x: auto;
+    white-space: nowrap;
+}
+
+.breadcrumb a {
+    color: var(--text);
+    text-decoration: none;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.breadcrumb a:hover {
+    text-decoration: underline;
+}
+
+.breadcrumb span {
+    color: var(--text);
+    margin: 0 8px;
+    font-size: 12px;
+}
+
+.books-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 20px;
+}
+
+.books-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.book-list-item,
+.folder-item {
+    background: var(--card-bg);
+    border-radius: 16px;
+    padding: 12px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    /* SỬA DÒNG NÀY TƯƠNG TỰ BÊN TRÊN */
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    will-change: transform;
+    /* 🚀 THÊM TƯƠNG TỰ VÀO ĐÂY */
+    transform: translate3d(0, 0, 0);
+    backface-visibility: hidden;
+    perspective: 1000px;
+}
+
+.book-list-item:hover,
+.folder-item:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+    border-color: var(--primary);
+}
+
+.book-list-cover {
+    width: 60px;
+    height: 85px;
+    background: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    flex-shrink: 0;
+    overflow: hidden;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+
+.folder-icon {
+    width: 60px;
+    height: 60px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 36px;
+    flex-shrink: 0;
+}
+
+.book-list-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.book-list-info {
+    flex: 1;
+    overflow: hidden;
+}
+
+.book-list-title {
+    font-weight: 600;
+    font-size: 15px;
+    margin-bottom: 6px;
+    color: var(--text);
+
+    /* Line clamp 2 dòng */
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    /* Ngắt từ hợp lý (không ngắt giữa từ) */
+    overflow-wrap: break-word;
+    word-break: break-word;
+    /* Thay vì break-all */
+
+    /* Đảm bảo không tràn */
+    max-width: 100%;
+}
+
+.book-list-meta {
+    font-size: 12px;
+    color: #8E8E93;
+    font-weight: 500;
+}
+
+
+/* ===== GIAO DIỆN LƯỚI (GRID) THEO STYLE MỚI ===== */
+
+.books-grid {
+    display: grid;
+    /* Tăng minmax từ 130px lên 160px (hoặc 180px nếu thích thật to) */
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 20px;
+    /* Tăng khoảng cách giữa các cuốn sách cho thoáng */
+}
+
+.book-card.index-intro-style {
+    position: relative;
+    background: var(--card-bg);
+    border-radius: 4px;
+    /* Bo góc nhẹ để giống viền sách */
+    overflow: visible;
+    /* Để nhãn format tràn ra ngoài một chút */
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.15);
+    cursor: pointer;
+    -webkit-transition: all 0.15s ease-in-out;
+    transition: all 0.15s ease-in-out;
+    will-change: transform;
+    display: flex;
+    flex-direction: column;
+}
+
+.book-card.index-intro-style:hover {
+    -webkit-transform: scale(1.05);
+    -ms-transform: scale(1.05);
+    transform: scale(1.05);
+    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3);
+    z-index: 10;
+}
+
+/* Khung ảnh bìa */
+.book-card.index-intro-style .book-cover {
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    background: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.book-card.index-intro-style .book-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Tiêu đề chìm ở đáy ảnh bìa (overlay) */
+.title-overlay {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    background-color: rgba(0, 0, 0, 0.65);
+    /* Nền đen mờ */
+    padding: 6px 4px;
+    text-align: center;
+    border-bottom-left-radius: 4px;
+    border-bottom-right-radius: 4px;
+}
+
+.title-overlay h3 {
+    color: #f4f4f4;
+    font-size: 15px;
+    font-weight: 500;
+    margin: 0;
+    text-shadow: 1px 2px 2px #000;
+    font-family: 'Roboto Condensed', Tahoma, sans-serif;
+
+    /* 1. Ép chiều cao cố định bằng đúng 2 dòng */
+    line-height: 1.4;
+    /* Độ cao của 1 dòng */
+    height: 2.8em;
+    /* Lấy 1.4 x 2 = 2.8em để luôn cố định 2 dòng */
+
+    /* 2. Giới hạn hiển thị và tạo dấu ... ở cuối dòng thứ 2 */
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+
+    /* 3. Trị dứt điểm lỗi chữ dính liền không chịu xuống dòng */
+    overflow-wrap: break-word;
+    word-break: break-all;
+}
+
+/* Nhãn định dạng sách (Thay thế cho full-label) */
+.format-label {
+    position: absolute;
+    top: 10px;
+    left: -6px;
+    /* Kéo lệch ra ngoài tạo hiệu ứng ruy-băng vắt ngang */
+    z-index: 5;
+    background: var(--primary);
+    color: #fff;
+    font-weight: bold;
+    border-radius: 0 4px 4px 0;
+    box-shadow: 1px 2px 4px rgba(0, 0, 0, 0.4);
+    text-transform: uppercase;
+    padding: 4px 12px;
+    /* Tăng độ dày dặn cho nhãn */
+    font-size: 12px;
+    /* Tăng từ 11px lên 12px */
+    top: 14px;
+    /* Đẩy xuống một chút xíu cho đỡ kịch trần */
+}
+
+/* Phần gập 3D của nhãn ruy-băng */
+.format-label::before {
+    content: '';
+    position: absolute;
+    bottom: -6px;
+    left: 0;
+    border-top: 6px solid var(--primary-hover);
+    border-left: 6px solid transparent;
+    filter: brightness(0.7);
+    /* Làm tối đi để tạo độ sâu */
+}
+
+/* Phân màu ruy-băng theo từng loại định dạng */
+.format-pdf {
+    background: #e74c3c;
+}
+
+.format-pdf::before {
+    border-top-color: #e74c3c;
+}
+
+.format-epub {
+    background: #27ae60;
+}
+
+.format-epub::before {
+    border-top-color: #27ae60;
+}
+
+.format-mobi,
+.format-azw3,
+.format-prc {
+    background: #8e44ad;
+}
+
+.format-mobi::before,
+.format-azw3::before,
+.format-prc::before {
+    border-top-color: #8e44ad;
+}
+
+.format-zip,
+.format-rar,
+.format-cbz {
+    background: #f39c12;
+}
+
+.format-zip::before,
+.format-rar::before,
+.format-cbz::before {
+    border-top-color: #f39c12;
+}
+
+/* --- ĐIỀU CHỈNH CHO THEME TỐI (DARK MODE) --- */
+body.dark-mode .book-card.index-intro-style {
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    /* Thêm viền mờ ảo để tách khối khỏi nền đen */
+}
+
+body.dark-mode .book-card.index-intro-style:hover {
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.8);
+    border-color: rgba(255, 255, 255, 0.15);
+}
+
+.book-title {
+    font-weight: 600;
+    font-size: 14px;
+    margin-bottom: 4px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    color: var(--text);
+    line-height: 1.4;
+    overflow-wrap: break-word;
+    word-wrap: break-word;
+    word-break: break-word;
+}
+
+.book-meta {
+    font-size: 12px;
+    color: #8E8E93;
+    font-weight: 500;
+    margin-top: auto;
+}
+
+.pagination-container {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    background: var(--nav-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.02);
+    display: flex;
+    justify-content: center;
+    padding: 10px 0;
+    z-index: 999;
+    transition: padding 0.2s ease;
+}
+
+.pagination-controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    background: var(--card-bg);
+    padding: 4px;
+    border-radius: 30px;
+    border: 1px solid var(--border);
+}
+
+.pagination-controls button {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text);
+    border: none;
+    cursor: pointer;
+    transition: background 0.2s, width 0.2s, height 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.pagination-controls button:hover:not(:disabled) {
+    background: var(--border);
+}
+
+.pagination-controls button:disabled {
+    color: #D1D1D6;
+    cursor: not-allowed;
+    opacity: 0.4;
+}
+
+.pagination-controls span {
+    font-size: 14px;
+    font-weight: 600;
+    padding: 0 12px;
+    color: var(--text);
+    transition: font-size 0.2s;
+}
+
+.info {
+    text-align: center;
+    padding: 60px;
+    color: #8E8E93;
+    font-size: 16px;
+    font-weight: 500;
+}
+
+.loading {
+    text-align: center;
+    padding: 60px;
+    color: var(--primary);
+    font-size: 16px;
+    font-weight: 600;
+    animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+    0% {
+        opacity: 0.6;
+    }
+
+    50% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0.6;
+    }
+}
+
+.modal {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 2000;
+    align-items: center;
+    /* Đổi từ center thành flex-end để đẩy popup sang mép phải */
+    justify-content: flex-end;
+    /* Bỏ padding để popup bám sát mép màn hình */
+    padding: 0;
+}
+
+.modal-content {
+    background: var(--card-bg);
+    border-radius: 0;
+    max-width: 500px;
+    width: 100%;
+    /* Chiều cao full màn hình */
+    height: 100vh;
+    max-height: 100vh;
+    position: relative;
+    /* Đổ bóng sang trái để tạo chiều sâu */
+    box-shadow: -10px 0 40px rgba(0, 0, 0, 0.2);
+    /* Sử dụng animation trượt từ phải qua đã có sẵn */
+    animation: slideInRight 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    border: 1px solid var(--border);
+    border-right: none;
+    display: flex;
+    flex-direction: column;
+    /* Thêm transition để trượt mượt mà khi đóng popup */
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes modalFade {
+    from {
+        opacity: 0;
+        transform: scale(0.95) translateY(10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+.close-btn {
+    position: absolute;
+    top: 16px;
+    right: 20px;
+    font-size: 28px;
+    cursor: pointer;
+    color: #8E8E93;
+    transition: color 0.2s;
+    line-height: 1;
+    z-index: 100;
+}
+
+.close-btn:hover {
+    cursor: pointer;
+    color: var(--text);
+}
+
+.modal-body {
+    overflow: hidden;
+}
+
+.modal-top {
+    display: flex;
+    gap: 24px;
+    padding: 32px 24px 0px;
+    flex-direction: column;
+}
+
+.modal-left {
+    width: 140px;
+    height: 200px;
+    background: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 48px;
+    flex-shrink: 0;
+    box-shadow: var(--shadow-md);
+}
+
+.modal-left img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.modal-right {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow: hidden;
+}
+
+.modal-open {
+    overflow: hidden !important;
+}
+
+/* Ẩn header thu gọn trên máy tính */
+.condensed-header {
+    display: none !important;
+}
+
+#modalTitle {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 4px;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.4;
+    overflow-wrap: break-word;
+    /* chuẩn mới, ưu tiên hơn */
+    word-wrap: break-word;
+    /* fallback cho trình duyệt cũ */
+    word-break: break-word;
+    /* fallback thêm */
+}
+
+.modal-right p {
+    font-size: 14px;
+    color: #64748B;
+    margin: 0;
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+
+body.dark-mode .modal-right p {
+    color: #94A3B8;
+}
+
+.modal-right p b {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.modal-actions {
+    margin-top: auto;
+    display: flex;
+    gap: 10px;
+}
+
+.modal-actions {
+    max-height: 200px;
+    overflow: hidden;
+    transition: max-height 0.3s ease, margin 0.3s ease, opacity 0.2s ease;
+}
+
+.action-btn {
+    flex: 1;
+    text-align: center;
+    padding: 6px;
+    border-radius: 12px;
+    font-weight: 600;
+    font-size: 14px;
+    text-decoration: none;
+    cursor: pointer;
+    border: none;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.btn-download {
+    background: var(--primary);
+    color: white !important;
+}
+
+.btn-download:hover {
+    background: var(--primary-hover);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0, 122, 255, 0.4);
+}
+
+.btn-folder {
+    background: #f39c12;
+    color: white !important;
+}
+
+.btn-folder:hover {
+    background: #e67e22;
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(243, 156, 18, 0.4);
+}
+
+.btn-read {
+    background: #27ae60;
+    color: white !important;
+}
+
+.btn-read:hover {
+    background: #219653;
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(39, 174, 96, 0.4);
+}
+
+.modal-actions {
+    margin-top: auto;
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+#results {
+    min-height: 60vh;
+}
+
+@media (max-width: 768px) {
+    .navbar {
+        padding: 12px 16px;
+    }
+
+    #btnPerform {
+        display: none !important;
+    }
+
+    body {
+        padding-top: 10px;
+        padding-bottom: 70px;
+    }
+
+    .nav-right {
+        justify-content: space-between;
+        width: 100%;
+        gap: 10px;
+    }
+
+    .search-container {
+        flex: 1;
+        min-width: 140px;
+    }
+
+    .search-container input {
+        width: 100%;
+    }
+
+    .books-grid {
+        grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+        gap: 12px;
+    }
+
+    .container {
+        padding: 10px 16px;
+        padding-top: 40px;
+    }
+
+    /* --- CẬP NHẬT POPUP MOBILE: TRƯỢT TOÀN MÀN HÌNH --- */
+    .modal {
+        padding: 0 !important;
+    }
+
+    .modal-body {
+        overflow-y: scroll !important;
+    }
+
+    .modal-content {
+        max-width: 100%;
+        height: 100dvh;
+        max-height: 100dvh;
+        border-radius: 0;
+        border: none;
+        margin: 0;
+        animation: slideInRight 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        transition: transform 0.2s ease-out;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        overflow: hidden;
+        /* Khóa cuộn ở khung ngoài */
+    }
+
+    .close-btn {
+        right: auto;
+        left: 16px;
+        top: 16px;
+        z-index: 1010;
+        font-size: 32px;
+        color: #fff;
+        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+        background-color: rgba(0, 0, 0, 0.3);
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding-bottom: 4px;
+    }
+
+    /* Vùng nội dung cuộn được */
+    .modal-top {
+        flex-direction: column;
+        align-items: center;
+        flex: 1;
+        overflow-y: auto;
+        padding: 60px 20px 0px 20px;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .modal-left {
+        width: 140px;
+        height: 200px;
+        margin-bottom: 16px;
+        flex-shrink: 0;
+        max-height: 250px;
+        /* Đặt một ngưỡng tối đa lớn hơn chiều cao thật */
+        overflow: hidden;
+        transition: max-height 0.3s ease, margin 0.3s ease, opacity 0.2s ease;
+    }
+
+    .modal-right {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        overflow: visible !important;
+        /* Mở khóa cuộn cho toàn trang */
+    }
+
+    /* Bỏ giới hạn chiều cao của khung giới thiệu để đẩy dài trang */
+    .modal-desc-text {
+        max-height: none !important;
+        overflow-y: visible !important;
+        font-size: 1rem !important;
+    }
+
+    .modal-right p {
+        font-size: 1rem !important;
+    }
+
+    #modalTitle {
+        text-align: center;
+        font-size: 20px;
+        margin-bottom: 16px;
+    }
+
+    .meta-grid {
+        width: 100%;
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    /* --- KHỐI TIÊU ĐỀ CỐ ĐỊNH KHI CUỘN --- */
+    .condensed-header {
+        display: none;
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        background-color: var(--card-bg);
+        padding: 10px 16px 10px 64px;
+        /* Nhường chỗ nút X */
+        z-index: 1000;
+        border-bottom: 1px solid var(--border);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        align-items: center;
+        height: 76px;
+    }
+
+    /* Hiển thị khi cuộn qua ngưỡng */
+    .modal.is-scrolled .condensed-header {
+        display: flex !important;
+    }
+
+    .modal.is-scrolled .modal-left,
+    .modal.is-scrolled .modal-actions {
+        opacity: 0;
+        pointer-events: none;
+        max-height: 0 !important;
+        margin-bottom: 0 !important;
+        margin-top: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        overflow: hidden;
+    }
+
+    .condensed-header .condensed-cover {
+        width: 36px;
+        height: 54px;
+        border-radius: 4px;
+        overflow: hidden;
+        margin-right: 12px;
+        flex-shrink: 0;
+    }
+
+    .condensed-header .condensed-cover img,
+    .condensed-header .condensed-cover svg {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .condensed-header .condensed-actions {
+        flex: 1;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+        gap: 6px;
+    }
+
+    .condensed-header .condensed-actions button,
+    .condensed-header .condensed-actions a {
+        height: 32px;
+        padding: 0 6px;
+        font-size: 12px;
+        border-radius: 6px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+    }
+
+    .condensed-header .condensed-actions svg {
+        width: 14px;
+        height: 14px;
+    }
+
+    .view-controls {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+
+    .pagination-container {
+        padding: 0;
+    }
+
+    .pagination-controls {
+        padding: 4px;
+        gap: 4px;
+    }
+
+    .pagination-controls button {
+        width: 30px;
+        height: 30px;
+    }
+
+    .pagination-controls button svg {
+        width: 12px;
+        height: 12px;
+    }
+
+    .pagination-controls span {
+        font-size: 12px;
+        padding: 0 6px;
+    }
+}
+
+.always-visible {
+    display: flex !important;
+}
+
+.nav-right {
+    display: none;
+    position: absolute;
+    top: 45px;
+    right: 12px;
+    width: min(300px, calc(100vw - 24px));
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 12px;
+    box-shadow: var(--shadow-md);
+    flex-direction: column;
+    gap: 12px;
+    z-index: 1001;
+}
+
+.nav-right.show {
+    display: flex;
+}
+
+.navbar {
+    padding: 4px 14px;
+    min-height: 50px;
+}
+
+body {
+    padding-top: 72px;
+}
+
+.mobile-menu-btn {
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: var(--text);
+    border: none;
+    padding: 10px;
+}
+
+.mobile-menu-btn:hover {
+    background: var(--border);
+    border-radius: 50%;
+}
+
+/* Thanh bộ lọc Tủ sách */
+.library-filters {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    padding: 0 0px 6px 0px;
+    scrollbar-width: none;
+    /* Ẩn thanh cuộn trên Firefox */
+    -ms-overflow-style: none;
+    /* Ẩn thanh cuộn trên IE/Edge */
+    transition: all 0.3s ease;
+}
+
+.library-filters::-webkit-scrollbar {
+    display: none;
+    /* Ẩn thanh cuộn trên Chrome/Safari */
+}
+
+.filter-pill {
+    padding: 8px;
+    background: transparent;
+    border: none;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s;
+}
+
+.filter-pill:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+}
+
+.filter-pill.active {
+    color: var(--primary);
+
+}
+
+@media (max-width: 768px) {
+    .library-filters {
+        padding: 0px 0px 6px 0px;
+    }
+}
+
+/* ===== HIỆU ỨNG QUYỂN SÁCH 3D TĨNH (PHIÊN BẢN NỔI BẬT KHỐI) ===== */
+
+#bookModal .modal-top {
+    perspective: 1000px;
+    /* Tăng độ sâu không gian */
+    transform-style: preserve-3d;
+}
+
+#bookModal .modal-left {
+    position: relative;
+    transform: perspective(1000px) rotateY(-16deg);
+    /* Nghiêng thêm 1 chút để lộ rõ gáy */
+    transform-style: preserve-3d;
+    overflow: visible !important;
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    transition: none !important;
+}
+
+/* Hiệu ứng ánh sáng hắt vào mép trái và bo góc bìa */
+#bookModal .modal-left img,
+#bookModal .modal-left>div {
+    position: relative;
+    z-index: 2;
+    border-radius: 2px;
+    border-left: 2px solid rgba(255, 255, 255, 0.5);
+    /* Nếp gấp bắt sáng */
+    box-shadow: inset 4px 0 10px rgba(255, 255, 255, 0.25),
+        inset -1px 0 2px rgba(0, 0, 0, 0.1);
+}
+
+#bookModal .modal-left::before,
+#bookModal .modal-left::after {
+    position: absolute;
+    top: 2%;
+    height: 96%;
+    content: ' ';
+}
+
+/* --- THEME SÁNG (LIGHT MODE) --- */
+
+/* Bóng đổ sâu, lệch hẳn sang phải và đậm hơn */
+#bookModal .modal-left::before {
+    width: 100%;
+    left: 8%;
+    top: 5%;
+    height: 92%;
+    background-color: rgba(0, 0, 0, 0.35);
+    filter: blur(10px);
+    box-shadow: 10px 10px 20px rgba(0, 0, 0, 0.2);
+    z-index: -1;
+}
+
+/* Gáy sách dày hơn, màu giấy trắng kem rực rỡ */
+#bookModal .modal-left::after {
+    width: 16px;
+    /* Tăng độ dày quyển sách */
+    left: 100%;
+    background: linear-gradient(90deg, #d4d4d8, #fcfcfd, #ffffff);
+    box-shadow: inset 1px 0 4px rgba(0, 0, 0, 0.15),
+        inset -1px 0 2px rgba(0, 0, 0, 0.05);
+    transform: perspective(1000px) rotateY(25deg);
+    transform-origin: left center;
+    border-radius: 0 3px 3px 0;
+    z-index: 1;
+}
+
+/* --- THEME TỐI (DARK MODE) --- */
+
+/* Bóng đổ cực sâu, tạo vùng tối thẳm để tách biệt sách với nền */
+body.dark-mode #bookModal .modal-left::before {
+    background-color: rgba(0, 0, 0, 0.95);
+    filter: blur(12px);
+    box-shadow: 15px 15px 25px rgba(0, 0, 0, 0.9);
+}
+
+/* Gáy sách dùng màu bạc sáng loáng để chói bần bật trên nền đen */
+body.dark-mode #bookModal .modal-left::after {
+    background: linear-gradient(90deg, #52525b, #d4d4d8, #f4f4f5);
+    box-shadow: inset 1px 0 6px rgba(0, 0, 0, 0.6);
+}
+
+/* Làm viền ánh sáng rõ hơn cho môi trường tối */
+body.dark-mode #bookModal .modal-left img {
+    border-left: 2px solid rgba(255, 255, 255, 0.3);
+    box-shadow: inset 5px 0 12px rgba(255, 255, 255, 0.15),
+        inset -1px 0 2px rgba(0, 0, 0, 0.5);
+}
+
+/* ===== GIAO DIỆN PAGINATION TRÊN MÁY TÍNH ===== */
+@media (min-width: 769px) {
+
+    /* Bỏ nền mờ của container, đặt cách đáy 8px */
+    .pagination-container {
+        background: transparent !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        border-top: none !important;
+        box-shadow: none !important;
+        position: fixed !important;
+        /* Dùng fixed để luôn nổi, nếu muốn dính dưới đáy web thì đổi thành absolute */
+        bottom: 8px !important;
+        padding: 0 !important;
+        pointer-events: none;
+        /* Tránh container chặn click ở vùng trống */
+    }
+
+    /* Đổ bóng và hiệu ứng soi gương (reflection) cho khối nút */
+    .pagination-controls {
+        pointer-events: auto;
+        /* Kích hoạt lại click cho khối nút */
+        background: var(--card-bg);
+        border: 1px solid var(--border);
+        /* Đổ bóng nổi khối 3D */
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 4px 8px rgba(0, 0, 0, 0.08) !important;
+        /* Hiệu ứng soi gương dưới chân cực xịn của Webkit */
+        -webkit-box-reflect: below 4px linear-gradient(to bottom, transparent, transparent 50%, rgba(255, 255, 255, 0.25));
+        transition: all 0.3s ease;
+    }
+
+    /* Điều chỉnh gương cho dark-mode để không bị lóa và bóng đen đậm hơn */
+    body.dark-mode .pagination-controls {
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), 0 4px 8px rgba(0, 0, 0, 0.4) !important;
+        -webkit-box-reflect: below 4px linear-gradient(to bottom, transparent, transparent 50%, rgba(255, 255, 255, 0.1));
+    }
+}
+
+/* ===== HƯỚNG DẪN SỬ DỤNG (TIPS) ===== */
+.hd-text {
+    background: rgba(142, 142, 147, 0.08);
+    /* Nền xám mờ nhẹ nhàng */
+    border-radius: 12px;
+    padding: 14px;
+    margin-top: 4px;
+    border: 1px solid var(--border);
+}
+
+.hd-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--primary);
+    margin-bottom: 10px;
+    letter-spacing: 0.3px;
+}
+
+.hd-text ul {
+    list-style: none;
+    /* Ẩn dấu chấm tròn mặc định */
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.hd-text li {
+    font-size: 13px;
+    color: #64748B;
+    display: flex;
+    align-items: center;
+    line-height: 1.4;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+/* Đổi màu text chữ cho giao diện tối (Dark mode) */
+body.dark-mode .hd-text li {
+    color: #94A3B8;
+}
+
+/* Làm đẹp các phím bấm (Enter, Mũi tên) trông như phím thật */
+.hd-text kbd {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 2px 6px;
+    font-size: 11px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
+    color: var(--text);
+    /* Tạo độ nổi 3D cho nút bấm */
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.08);
+    font-weight: 600;
+    display: inline-block;
+}
+
+/* Chỉnh lại độ nổi của phím bấm khi ở Dark mode */
+body.dark-mode .hd-text kbd {
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+    background: #2C2C2E;
+}
+
+/* ===== CUSTOM CONTEXT MENU ===== */
+.custom-context-menu {
+    display: none;
+    position: fixed;
+    /* BẮT BUỘC ĐỔI TỪ absolute SANG fixed */
+    z-index: 10000;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: var(--shadow-md);
+    padding: 6px 0;
+    min-width: 180px;
+}
+
+.custom-context-menu.show {
+    display: block;
+}
+
+.ctx-item {
+    padding: 10px 16px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    transition: background 0.2s;
+}
+
+.ctx-item:hover {
+    background: var(--border);
+}
+
+#modalFolder {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.4;
+    overflow-wrap: break-word;
+    /* chuẩn mới, ưu tiên hơn */
+    word-wrap: break-word;
+    /* fallback cho trình duyệt cũ */
+    word-break: break-word;
+}
+
+/* Thêm vào cuối file index.css */
+@keyframes toastSlideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-50px) scale(0.9);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes toastFadeOut {
+    from {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+
+    to {
+        opacity: 0;
+        transform: translateY(-20px) scale(0.95);
+    }
+}
