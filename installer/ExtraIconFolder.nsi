@@ -5,8 +5,8 @@ SetCompressor /SOLID lzma
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 
-!define APP "ExtraIconFolder"
-!define VERSION "0.4.2"
+!define APP "ExtraIcon"
+!define VERSION "0.5.0"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ExtraIconFolder"
 !define MENU_KEY "Software\Classes\Directory\shell\ExtraIconFolder"
 !ifndef APP_EXE
@@ -14,17 +14,17 @@ SetCompressor /SOLID lzma
 !endif
 
 Name "${APP}"
-OutFile "..\dist\ExtraIconFolder.exe"
+OutFile "..\dist\ExtraIcon.exe"
 InstallDir "$LOCALAPPDATA\Programs\ExtraIconFolder"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 RequestExecutionLevel user
 
 !define MUI_ICON "..\assets\app.ico"
 !define MUI_UNICON "..\assets\app.ico"
-!define MUI_WELCOMEPAGE_TITLE "Cài đặt ExtraIconFolder"
-!define MUI_WELCOMEPAGE_TEXT "Thay đổi biểu tượng thư mục Windows từ menu chuột phải hoặc chọn icon trong ExtraIconFolder.$\r$\n$\r$\nỨng dụng được cài cho tài khoản hiện tại."
+!define MUI_WELCOMEPAGE_TITLE "Cài đặt ExtraIcon"
+!define MUI_WELCOMEPAGE_TEXT "Thay đổi biểu tượng thư mục Windows từ menu chuột phải hoặc chọn icon trong ExtraIcon.$\r$\n$\r$\nỨng dụng được cài cho tài khoản hiện tại."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\ExtraIconFolder.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Mở ExtraIconFolder"
+!define MUI_FINISHPAGE_RUN_TEXT "Mở ExtraIcon"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -33,16 +33,16 @@ RequestExecutionLevel user
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Vietnamese"
 
-VIProductVersion "0.4.2.0"
+VIProductVersion "0.5.0.0"
 VIAddVersionKey "ProductName" "${APP}"
-VIAddVersionKey "FileDescription" "Bộ cài ExtraIconFolder"
+VIAddVersionKey "FileDescription" "Bộ cài ExtraIcon"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 
 !macro CheckClosed
     FindWindow $0 "ExtraIconFolder.Window" ""
     ${If} $0 != 0
-        MessageBox MB_OK|MB_ICONEXCLAMATION "Hãy đóng ExtraIconFolder trước khi tiếp tục." /SD IDOK
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Hãy đóng ExtraIcon trước khi tiếp tục." /SD IDOK
         SetErrorLevel 2
         Abort
     ${EndIf}
@@ -60,7 +60,7 @@ Function un.onInit
     !insertmacro CheckClosed
 FunctionEnd
 
-Section "ExtraIconFolder" Main
+Section "${APP}" Main
     SetOutPath "$INSTDIR"
 
     ; Install the Explorer menu by default. On upgrade, respect a previous choice to turn it off.
@@ -79,7 +79,7 @@ Section "ExtraIconFolder" Main
     File /oname=ExtraIconFolder.exe "${APP_EXE}"
     File "..\dist\ExtraIconFolder.Menu.msix"
     File "..\dist\ExtraIconFolder.Menu.cer"
-    File "..\assets\NotoSans-license.txt"
+    File "..\assets\OFL-Inter.txt"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP}"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
@@ -106,8 +106,9 @@ Section "ExtraIconFolder" Main
     ${Else}
         Delete "$INSTDIR\ExtraIconFolderMenu.dll"
     ${EndIf}
+    Delete "$INSTDIR\NotoSans-license.txt"
     Delete "$SMPROGRAMS\ExtraIconFolder.lnk"
-    CreateShortcut "$SMPROGRAMS\ExtraIconFolder.lnk" "$INSTDIR\ExtraIconFolder.exe"
+    CreateShortcut "$SMPROGRAMS\ExtraIcon.lnk" "$INSTDIR\ExtraIconFolder.exe"
 SectionEnd
 
 Section "Uninstall"
@@ -116,7 +117,7 @@ Section "Uninstall"
         ExecWait '"$INSTDIR\ExtraIconFolder.exe" --remove-modern-menu' $0
         ${If} ${Errors}
         ${OrIf} $0 != 0
-            MessageBox MB_OK|MB_ICONEXCLAMATION "Windows chưa gỡ được menu chính. Hãy tắt menu trong ExtraIconFolder trước khi gỡ ứng dụng." /SD IDOK
+            MessageBox MB_OK|MB_ICONEXCLAMATION "Windows chưa gỡ được menu chính. Hãy tắt menu trong ExtraIcon trước khi gỡ ứng dụng." /SD IDOK
             SetErrorLevel 3
             Abort
         ${EndIf}
@@ -126,10 +127,12 @@ Section "Uninstall"
     DeleteRegKey HKCU "${MENU_KEY}"
     DeleteRegKey HKCU "${UNINSTALL_KEY}"
     Delete "$SMPROGRAMS\ExtraIconFolder.lnk"
+    Delete "$SMPROGRAMS\ExtraIcon.lnk"
     Delete "$INSTDIR\ExtraIconFolder.exe"
     Delete /REBOOTOK "$INSTDIR\ExtraIconFolderMenu.dll"
     Delete "$INSTDIR\ExtraIconFolder.Menu.msix"
     Delete "$INSTDIR\ExtraIconFolder.Menu.cer"
+    Delete "$INSTDIR\OFL-Inter.txt"
     Delete "$INSTDIR\NotoSans-license.txt"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"

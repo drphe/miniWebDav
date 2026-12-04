@@ -7,12 +7,12 @@
          xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap uap10 desktop4 desktop5 com rescap">
-  <Identity Name="drphe.ExtraIconFolder.Explorer" Publisher="CN=ExtraIconFolder" Version="0.4.2.0"
+  <Identity Name="drphe.ExtraIconFolder.Explorer" Publisher="CN=ExtraIconFolder" Version="0.5.0.0"
             ProcessorArchitecture="x64"/>
   <Properties>
-    <DisplayName>ExtraIconFolder Explorer Menu</DisplayName>
+    <DisplayName>ExtraIcon Explorer Menu</DisplayName>
     <PublisherDisplayName>ExtraIconFolder</PublisherDisplayName>
-    <Description>ExtraIconFolder for File Explorer</Description>
+    <Description>ExtraIcon for File Explorer</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   <Resources>
@@ -24,13 +24,13 @@
   <Applications>
     <Application Id="ExplorerMenu" Executable="ExtraIconFolderMenuHost.exe"
                  uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="packagedClassicApp">
-      <uap:VisualElements DisplayName="ExtraIconFolder" Description="ExtraIconFolder for File Explorer"
+      <uap:VisualElements DisplayName="ExtraIcon" Description="ExtraIcon for File Explorer"
                           BackgroundColor="transparent" Square150x150Logo="Assets\Square150.png"
                           Square44x44Logo="Assets\Square44.png" AppListEntry="none"/>
       <Extensions>
         <com:Extension Category="windows.comServer">
           <com:ComServer>
-            <com:SurrogateServer DisplayName="ExtraIconFolder">
+            <com:SurrogateServer DisplayName="ExtraIcon">
               <com:Class Id="FCEB8F38-00F7-4481-BB63-9F172738175D"
                          Path="ExtraIconFolderMenu.dll" ThreadingModel="STA"/>
             </com:SurrogateServer>

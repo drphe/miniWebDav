@@ -1,6 +1,6 @@
 /target/
 /dist/*
-!/dist/ExtraIconFolder.exe
+!/dist/ExtraIcon.exe
 
 !/dist/ExtraIconFolder.Menu.msix
 !/dist/ExtraIconFolder.Menu.cer

@@ -55,13 +55,13 @@ fn main() {
     };
     if let Err(error) = result {
         let text = windows::wide(format!(
-            "ExtraIconFolder không hoàn tất được thao tác.\n\n{error:#}"
+            "ExtraIcon không hoàn tất được thao tác.\n\n{error:#}"
         ));
         unsafe {
             MessageBoxW(
                 null_mut(),
                 text.as_ptr(),
-                windows::wide("ExtraIconFolder").as_ptr(),
+                windows::wide("ExtraIcon").as_ptr(),
                 MB_ICONERROR,
             );
         }
@@ -70,5 +70,5 @@ fn main() {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("ExtraIconFolder chạy trên Windows 10 và Windows 11.");
+    eprintln!("ExtraIcon chạy trên Windows 10 và Windows 11.");
 }

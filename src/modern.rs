@@ -38,7 +38,7 @@ pub fn supported() -> bool {
 
 fn install_directory() -> Result<PathBuf> {
     let mut path = std::env::current_exe()?;
-    ensure!(path.pop(), "Không tìm thấy thư mục cài đặt ExtraIconFolder");
+    ensure!(path.pop(), "Không tìm thấy thư mục cài đặt ExtraIcon");
     Ok(path)
 }
 
@@ -169,6 +169,6 @@ pub fn show_certificate(owner: HWND) -> Result<()> {
             SW_SHOWNORMAL,
         )
     } as isize;
-    ensure!(handle > 32, "Không mở được chứng chỉ của ExtraIconFolder");
+    ensure!(handle > 32, "Không mở được chứng chỉ của ExtraIcon");
     Ok(())
 }

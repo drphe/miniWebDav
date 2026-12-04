@@ -30,25 +30,28 @@ use windows_sys::Win32::{
     UI::{
         Controls::{
             DRAWITEMSTRUCT, EM_SETCUEBANNER, EM_SETLIMITTEXT, EM_SETMARGINS, MEASUREITEMSTRUCT,
-            ODS_COMBOBOXEDIT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED,
+            ODS_COMBOBOXEDIT, ODS_DISABLED, ODS_FOCUS, ODS_SELECTED, WM_MOUSELEAVE,
         },
         HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow},
-        Input::KeyboardAndMouse::{EnableWindow, SetFocus},
+        Input::KeyboardAndMouse::{
+            EnableWindow, IsWindowEnabled, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+        },
+        Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::*,
     },
 };
 
-const WIDTH: i32 = 840;
+const WIDTH: i32 = 1040;
 const HEIGHT: i32 = 640;
-const SIDEBAR: i32 = 136;
+const SIDEBAR: i32 = 168;
 const LOGO_SIZE: i32 = 48;
 const CONTENT_LEFT: i32 = SIDEBAR + 14;
 const CONTENT_RIGHT: i32 = WIDTH - 16;
 const CONTENT_WIDTH: i32 = CONTENT_RIGHT - CONTENT_LEFT;
-const TARGET_WIDTH: i32 = 172;
+const TARGET_WIDTH: i32 = 198;
 const TARGET_INSET: i32 = CONTENT_LEFT + 12;
 const TARGET_INNER_WIDTH: i32 = TARGET_WIDTH - 24;
-const PREVIEW_SIZE: i32 = 122;
+const PREVIEW_SIZE: i32 = 128;
 const LIBRARY_LEFT: i32 = CONTENT_LEFT + TARGET_WIDTH + 12;
 const LIBRARY_INSET: i32 = LIBRARY_LEFT + 12;
 const LIBRARY_INNER_WIDTH: i32 = CONTENT_RIGHT - LIBRARY_INSET - 12;
@@ -57,7 +60,7 @@ const SEARCH_LEFT: i32 = LIBRARY_INSET + COLLECTION_WIDTH + 10;
 const SEARCH_WIDTH: i32 = LIBRARY_INNER_WIDTH - COLLECTION_WIDTH - 10;
 const SETTINGS_INSET: i32 = CONTENT_LEFT + 16;
 const SETTINGS_INNER_WIDTH: i32 = CONTENT_WIDTH - 32;
-const THUMBNAIL_SIZE: i32 = 52;
+const THUMBNAIL_SIZE: i32 = 60;
 const COLS: usize = 6;
 const PER_PAGE: usize = COLS * 4;
 const TAB_MAIN: u16 = 101;
@@ -203,8 +206,8 @@ impl FontResources {
     fn load() -> Self {
         Self(
             [
-                include_bytes!("../assets/NotoSans-Regular.ttf").as_slice(),
-                include_bytes!("../assets/NotoSans-Bold.ttf").as_slice(),
+                include_bytes!("../assets/Inter-Regular.ttf").as_slice(),
+                include_bytes!("../assets/Inter-SemiBold.ttf").as_slice(),
             ]
             .map(|bytes| {
                 let mut count = 0;
@@ -222,7 +225,7 @@ impl FontResources {
 
     fn family(&self) -> &'static str {
         if self.0.iter().all(|handle| !handle.is_null()) {
-            "Noto Sans"
+            "Inter"
         } else {
             "Segoe UI"
         }
@@ -265,8 +268,13 @@ struct Fonts {
 }
 impl Fonts {
     fn new(dpi: i32, family: &str) -> Self {
+        let emphasis = wide(if family == "Inter" {
+            "Inter SemiBold"
+        } else {
+            "Segoe UI Semibold"
+        });
         let family = wide(family);
-        let font = |px: i32, weight: i32| unsafe {
+        let font = |px: i32, weight: i32, face: &[u16]| unsafe {
             CreateFontW(
                 -(px * dpi / 96).max(1),
                 0,
@@ -281,14 +289,14 @@ impl Fonts {
                 CLIP_DEFAULT_PRECIS.into(),
                 CLEARTYPE_QUALITY.into(),
                 (DEFAULT_PITCH | FF_DONTCARE).into(),
-                family.as_ptr(),
+                face.as_ptr(),
             )
         };
         Self {
-            title: font(24, 700),
-            strong: font(13, 700),
-            normal: font(13, 400),
-            small: font(12, 400),
+            title: font(26, 600, &emphasis),
+            strong: font(14, 600, &emphasis),
+            normal: font(14, 400, &family),
+            small: font(12, 400, &family),
         }
     }
 }
@@ -346,9 +354,8 @@ struct Ui {
 }
 
 impl Ui {
-    fn new(hwnd: HWND, target: Option<PathBuf>, font_family: &'static str) -> Self {
+    fn new(hwnd: HWND, target: Option<PathBuf>, font_family: &'static str, dpi: i32) -> Self {
         let (sender, receiver) = mpsc::channel();
-        let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96) as i32;
         let (settings, notice, notice_tone) = match Settings::load() {
             Ok(settings) => (settings, String::new(), NoticeTone::Quiet),
             Err(err) => (Settings::default(), err.to_string(), NoticeTone::Error),
@@ -483,6 +490,11 @@ impl Ui {
             )
         };
         ensure!(!hwnd.is_null(), "Không tạo được điều khiển Windows");
+        if class == "BUTTON" {
+            unsafe {
+                SetWindowSubclass(hwnd, Some(button_feedback), 0, 0);
+            }
+        }
         self.views[id as usize] = hwnd;
         Ok(())
     }
@@ -1366,7 +1378,7 @@ impl Ui {
         self.text(
             dc,
             self.box_rect(4, 73, SIDEBAR - 8, 22),
-            "ExtraIconFolder",
+            "ExtraIcon",
             self.fonts.strong,
             p.text,
             DT_CENTER | DT_VCENTER | DT_SINGLELINE,
@@ -1667,9 +1679,9 @@ impl Ui {
             dc,
             (SETTINGS_INSET, 390, SETTINGS_INNER_WIDTH - 154, 30),
             if self.menu_on {
-                "Đã thêm ExtraIconFolder"
+                "Đã thêm ExtraIcon"
             } else {
-                "Chưa thêm ExtraIconFolder"
+                "Chưa thêm ExtraIcon"
             },
             self.fonts.normal,
             if self.menu_on { p.accent } else { p.muted },
@@ -1802,6 +1814,11 @@ impl Ui {
         let disabled = info.itemState & ODS_DISABLED != 0;
         let pressed = info.itemState & ODS_SELECTED != 0;
         let focused = info.itemState & ODS_FOCUS != 0;
+        let mut pointer = POINT::default();
+        let hovered = !disabled
+            && unsafe {
+                GetCursorPos(&mut pointer) != 0 && WindowFromPoint(pointer) == info.hwndItem
+            };
         if (GRID..GRID + PER_PAGE as u16).contains(&id) {
             let slot = usize::from(id - GRID);
             let Some(item) = self.page_item(slot) else {
@@ -1813,6 +1830,8 @@ impl Ui {
                 r,
                 if selected || pressed {
                     p.tint
+                } else if hovered {
+                    p.hover
                 } else {
                     p.surface
                 },
@@ -1861,7 +1880,7 @@ impl Ui {
             self.block(
                 dc,
                 r,
-                p.surface,
+                if hovered { p.hover } else { p.surface },
                 if selected || focused {
                     p.accent
                 } else {
@@ -1928,9 +1947,15 @@ impl Ui {
         let fill = if disabled {
             p.canvas
         } else if primary {
-            if pressed { p.pressed } else { p.accent }
+            if pressed || hovered {
+                p.pressed
+            } else {
+                p.accent
+            }
         } else if active || pressed {
             p.tint
+        } else if hovered {
+            p.hover
         } else {
             base
         };
@@ -1941,7 +1966,7 @@ impl Ui {
         } else {
             p.line
         };
-        self.block(dc, r, fill, border, 4);
+        self.block(dc, r, fill, border, 6);
         if tab && active {
             let rail = RECT {
                 left: self.px(1),
@@ -2000,6 +2025,64 @@ impl Ui {
         );
     }
 }
+unsafe extern "system" fn button_feedback(
+    hwnd: HWND,
+    message: u32,
+    w: WPARAM,
+    l: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    match message {
+        WM_SETCURSOR if l as u16 == HTCLIENT as u16 && unsafe { IsWindowEnabled(hwnd) } != 0 => {
+            unsafe {
+                SetCursor(LoadCursorW(null_mut(), IDC_HAND));
+            }
+            return 1;
+        }
+        WM_MOUSEMOVE => {
+            let mut tracking = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: hwnd,
+                dwHoverTime: 0,
+            };
+            unsafe {
+                TrackMouseEvent(&mut tracking);
+                InvalidateRect(hwnd, null(), 0);
+            }
+        }
+        WM_MOUSELEAVE => unsafe {
+            InvalidateRect(hwnd, null(), 0);
+        },
+        _ => {}
+    }
+    unsafe { DefSubclassProc(hwnd, message, w, l) }
+}
+
+const WINDOW_STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+
+fn fitted_size(work: RECT, dpi: u32) -> (i32, i32, i32) {
+    let mut frame = RECT::default();
+    unsafe {
+        AdjustWindowRectExForDpi(&mut frame, WINDOW_STYLE, 0, WS_EX_CONTROLPARENT, dpi);
+    }
+    let frame_width = frame.right - frame.left;
+    let frame_height = frame.bottom - frame.top;
+    let mut scale = dpi as i32;
+    if work.right > work.left && work.bottom > work.top {
+        scale = scale
+            .min((work.right - work.left - frame_width).max(1) * 96 / WIDTH)
+            .min((work.bottom - work.top - frame_height).max(1) * 96 / HEIGHT)
+            .max(1);
+    }
+    (
+        (WIDTH * scale + 48) / 96 + frame_width,
+        (HEIGHT * scale + 48) / 96 + frame_height,
+        scale,
+    )
+}
+
 fn current(hwnd: HWND) -> Option<&'static RefCell<Ui>> {
     let pointer = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<Ui>;
     unsafe { pointer.as_ref() }
@@ -2067,20 +2150,47 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         }
         WM_DPICHANGED => {
             if let Some(mut state) = current(hwnd).and_then(|ui| ui.try_borrow_mut().ok()) {
-                state.dpi = (w & 0xffff) as i32;
-                let dpi = state.dpi;
+                let system_dpi = (w & 0xffff) as u32;
+                let suggested = unsafe { (l as *const RECT).as_ref().copied() };
+                let mut monitor = MONITORINFO {
+                    cbSize: size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                if let Some(rect) = suggested {
+                    unsafe {
+                        GetMonitorInfoW(
+                            MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST),
+                            &mut monitor,
+                        );
+                    }
+                }
+                let (width, height, dpi) = fitted_size(monitor.rcWork, system_dpi);
+                state.dpi = dpi;
                 let scaled_fonts = Fonts::new(dpi, state.font_family);
                 let fonts = std::mem::replace(&mut state.fonts, scaled_fonts);
                 state.logo = Icon::application(state.px(LOGO_SIZE));
-                if let Some(rect) = unsafe { (l as *const RECT).as_ref() } {
+                if let Some(rect) = suggested {
+                    let work = monitor.rcWork;
+                    let x = if work.right > work.left {
+                        rect.left
+                            .clamp(work.left, (work.right - width).max(work.left))
+                    } else {
+                        rect.left
+                    };
+                    let y = if work.bottom > work.top {
+                        rect.top
+                            .clamp(work.top, (work.bottom - height).max(work.top))
+                    } else {
+                        rect.top
+                    };
                     unsafe {
                         SetWindowPos(
                             hwnd,
                             null_mut(),
-                            rect.left,
-                            rect.top,
-                            rect.right - rect.left,
-                            rect.bottom - rect.top,
+                            x,
+                            y,
+                            width,
+                            height,
                             SWP_NOZORDER | SWP_NOACTIVATE,
                         );
                     }
@@ -2142,7 +2252,7 @@ pub fn run(target: Option<PathBuf>) -> Result<()> {
     let _com = Com;
     let fonts = FontResources::load();
     let class = wide("ExtraIconFolder.Window");
-    let title = wide("ExtraIconFolder");
+    let title = wide("ExtraIcon");
     let hinst = unsafe { GetModuleHandleW(null()) };
     let logo = unsafe { LoadIconW(hinst, handle(101).cast()) };
     let wc = WNDCLASSW {
@@ -2157,23 +2267,12 @@ pub fn run(target: Option<PathBuf>) -> Result<()> {
         unsafe { RegisterClassW(&wc) } != 0,
         "Không tạo được lớp cửa sổ"
     );
-    let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     let dpi = unsafe { GetDpiForSystem() }.max(96);
-    let mut outer = RECT {
-        left: 0,
-        top: 0,
-        right: WIDTH * dpi as i32 / 96,
-        bottom: HEIGHT * dpi as i32 / 96,
-    };
-    unsafe {
-        AdjustWindowRectExForDpi(&mut outer, style, 0, 0, dpi);
-    }
-    let width = outer.right - outer.left;
-    let height = outer.bottom - outer.top;
     let mut work = RECT::default();
     unsafe {
         SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut work as *mut RECT).cast(), 0);
     }
+    let (width, height, layout_dpi) = fitted_size(work, dpi);
     let x = work.left + ((work.right - work.left - width) / 2).max(0);
     let y = work.top + ((work.bottom - work.top - height) / 2).max(0);
     let hwnd = unsafe {
@@ -2181,7 +2280,7 @@ pub fn run(target: Option<PathBuf>) -> Result<()> {
             WS_EX_CONTROLPARENT,
             class.as_ptr(),
             title.as_ptr(),
-            style,
+            WINDOW_STYLE,
             x,
             y,
             width,
@@ -2199,6 +2298,7 @@ pub fn run(target: Option<PathBuf>) -> Result<()> {
         hwnd,
         target,
         fonts.family(),
+        layout_dpi,
     ))));
     unsafe {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, ui as isize);
