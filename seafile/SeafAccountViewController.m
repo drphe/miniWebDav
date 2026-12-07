@@ -118,6 +118,27 @@
     [self.navigationController pushViewController:c animated:true];
 }
 
+- (NSString *)accountServerURL
+{
+    NSString *address = [self.serverTextField.text stringByTrimmingCharactersInSet:
+                         NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (address.length == 0) return nil;
+    if (![address containsString:@"://"]) {
+        address = [(self.type == ACCOUNT_OTHER ? HTTPS : self.prefixLabel.text) stringByAppendingString:address];
+    }
+
+    NSURLComponents *parts = [NSURLComponents componentsWithString:address];
+    NSString *scheme = parts.scheme.lowercaseString;
+    if (!([scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"]) ||
+        parts.host.length == 0 || parts.user || parts.password || parts.query || parts.fragment) {
+        return nil;
+    }
+    parts.scheme = scheme;
+    NSString *result = parts.URL.absoluteString;
+    while ([result hasSuffix:@"/"]) result = [result substringToIndex:result.length - 1];
+    return result;
+}
+
 - (IBAction)login:(id)sender
 {
     // Distinguish between Shibboleth and standard login processes
@@ -136,10 +157,8 @@
         return;
     }
 
-    NSString *url = [NSString stringWithFormat:@"%@%@",self.prefixLabel.text,serverTextField.text];
-    
-    // Validate URL prefix for correctness
-    if (![url hasPrefix:HTTP] && ![url hasPrefix:HTTPS]) {
+    NSString *url = [self accountServerURL];
+    if (!url) {
         [self alertWithTitle:NSLocalizedString(@"Invalid Server", @"Seafile")];
         return;
     }
@@ -151,9 +170,6 @@
         [self alertWithTitle:NSLocalizedString(@"Password required", @"Seafile")];
         return;
     }
-    if ([url hasSuffix:@"/"])
-        url = [url substringToIndex:url.length-1];
-    
     // Check if this is editing an existing account and account information hasn't changed
     if (self.connection && self.connection.originalUsername && self.connection.originalAddress) {
         if ([self.connection.originalUsername isEqualToString:username] && 
@@ -247,9 +263,93 @@
     ]];
 }
 
+- (UITextField *)loginField:(NSString *)label
+{
+    UITextField *field = [[UITextField alloc] init];
+    field.placeholder = label;
+    field.accessibilityLabel = label;
+    field.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    field.adjustsFontForContentSizeCategory = YES;
+    field.borderStyle = UITextBorderStyleRoundedRect;
+    field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    field.autocorrectionType = UITextAutocorrectionTypeNo;
+    field.delegate = self;
+    [field.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+    return field;
+}
+
+- (void)loadView
+{
+    if (self.type != ACCOUNT_OTHER) {
+        [super loadView];
+        return;
+    }
+
+    UIView *page = [[UIView alloc] init];
+    page.backgroundColor = UIColor.systemBackgroundColor;
+    self.view = page;
+
+    self.serverTextField = [self loginField:NSLocalizedString(@"Server address", @"Seafile")];
+    self.serverTextField.keyboardType = UIKeyboardTypeURL;
+    self.serverTextField.textContentType = UITextContentTypeURL;
+    self.serverTextField.returnKeyType = UIReturnKeyNext;
+    self.serverTextField.accessibilityIdentifier = @"serverAddress";
+    self.usernameTextField = [self loginField:NSLocalizedString(@"Email or Username", @"Seafile")];
+    self.usernameTextField.textContentType = UITextContentTypeUsername;
+    self.usernameTextField.returnKeyType = UIReturnKeyNext;
+    self.passwordTextField = [self loginField:NSLocalizedString(@"Password", @"Seafile")];
+    self.passwordTextField.textContentType = UITextContentTypePassword;
+    self.passwordTextField.secureTextEntry = YES;
+    self.passwordTextField.returnKeyType = UIReturnKeyGo;
+
+    UIButtonConfiguration *style = [UIButtonConfiguration filledButtonConfiguration];
+    style.title = NSLocalizedString(@"Login", @"Seafile");
+    self.loginButton = [UIButton buttonWithConfiguration:style primaryAction:nil];
+    [self.loginButton addTarget:self action:@selector(login:) forControlEvents:UIControlEventTouchUpInside];
+    [self.loginButton.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
+
+    UIStackView *form = [[UIStackView alloc] initWithArrangedSubviews:
+                        @[self.serverTextField, self.usernameTextField, self.passwordTextField, self.loginButton]];
+    form.axis = UILayoutConstraintAxisVertical;
+    form.spacing = 14;
+    form.translatesAutoresizingMaskIntoConstraints = NO;
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [page addSubview:scroll];
+    [scroll addSubview:form];
+
+    UILayoutGuide *safe = page.safeAreaLayoutGuide;
+    NSLayoutConstraint *fill = [form.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-48];
+    fill.priority = UILayoutPriorityDefaultHigh;
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:page.keyboardLayoutGuide.topAnchor],
+        [scroll.contentLayoutGuide.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
+        [form.centerXAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.centerXAnchor],
+        [form.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:26],
+        [form.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-26],
+        [form.widthAnchor constraintLessThanOrEqualToConstant:460],
+        [form.widthAnchor constraintLessThanOrEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-48],
+        fill,
+    ]];
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
+    if (self.type == ACCOUNT_OTHER) {
+        self.title = NSLocalizedString(@"Add Server", @"Seafile");
+        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
+            initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel:)];
+        self.serverTextField.text = self.connection.address;
+        self.usernameTextField.text = self.connection.username;
+        [SeafNavigationBarStyler applyStandardAppearanceToNavigationController:self.navigationController];
+        return;
+    }
+
     // Do any additional setup after loading the view from its nib.
     self.edgesForExtendedLayout = UIRectEdgeNone;
     // Setup flexible margins for subviews for proper resizing behavior.

@@ -207,46 +207,10 @@
     }
 }
 
-// Handles the action for adding a new account
+// Open the server form directly.
 - (IBAction)addAccount:(id)sender
 {
-    NSString *title = NSLocalizedString(@"Choose a Seafile server", @"Seafile");
-    NSString *privserver = NSLocalizedString(@"Other Server", @"Seafile");
-    
-    // Array of display at login view.
-    NSArray *arrZH = [NSArray arrayWithObjects:SERVER_SEACLOUD_NAME, SERVER_SHIB_NAME, privserver, nil];
-    NSArray *arrOther = [NSArray arrayWithObjects:SERVER_SHIB_NAME, privserver, nil];
-    
-    // Detect the current locale
-    NSString *currentLanguage = [[NSLocale preferredLanguages] firstObject];
-    
-    UIAlertController *alert = nil;
-    
-    // Show different login methods
-    if ([currentLanguage hasPrefix:@"zh"]) {
-        alert = [self generateAlert:arrZH withTitle:title handler:^(UIAlertAction *action) {
-            long index = [arrZH indexOfObject:action.title];
-            if (index >= 0 && index <= ACCOUNT_OTHER) {
-                [self showAccountView:nil type:(int)index];
-            }
-        }];
-    } else {
-        alert = [self generateAlert:arrOther withTitle:title handler:^(UIAlertAction *action) {
-            long index = [arrOther indexOfObject:action.title];
-            if (index >= 0 && index <= ACCOUNT_OTHER) {
-                [self showAccountView:nil type:(int)index + 1];
-            }
-        }];
-    }
-
-    if (IsIpad()) {
-        CGRect rect = [((UIView *)sender) frame];
-        alert.popoverPresentationController.sourceRect = CGRectMake(rect.size.width/2, 0, 0, 0);
-        alert.popoverPresentationController.sourceView = sender;
-    } else {
-        alert.popoverPresentationController.sourceView = sender;
-    }
-    [self presentViewController:alert animated:true completion:nil];
+    [self showAccountView:nil type:ACCOUNT_OTHER];
 }
 
 #pragma mark - Table view data source
@@ -334,7 +298,7 @@
         NSArray *cells = [[NSBundle mainBundle] loadNibNamed:@"SeafButtonCell" owner:self options:nil];
         cell = [cells objectAtIndex:0];
     }
-    [cell.button setTitle:NSLocalizedString(@"Add account", @"Seafile") forState:UIControlStateNormal];
+    [cell.button setTitle:NSLocalizedString(@"Add Server", @"Seafile") forState:UIControlStateNormal];
     [cell.button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     cell.button.backgroundColor = SEAF_COLOR_ORANGE;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
