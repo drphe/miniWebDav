@@ -1,0 +1,30 @@
+name: Build unsigned Seafile IPA
+
+on:
+  push:
+    branches: [seafile-ios]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Xcode
+        run: xcodebuild -version
+      - name: Set up CocoaPods
+        run: |
+          if ! command -v pod >/dev/null; then
+            brew install cocoapods
+          fi
+      - name: Build device app and package unsigned IPA
+        run: ci/build-unsigned-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Seafile-Simple-unsigned
+          path: build/Seafile-Simple-unsigned.ipa
+          if-no-files-found: error
