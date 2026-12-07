@@ -9,7 +9,11 @@ output="$PWD/build/Seafile-Simple-unsigned.ipa"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 
-pod install
+# UniversalDetector refers to a public submodule by its SSH URL.
+GIT_CONFIG_COUNT=1 \
+GIT_CONFIG_KEY_0=url.https://github.com/BYVoid/uchardet.git.insteadOf \
+GIT_CONFIG_VALUE_0=git@github.com:BYVoid/uchardet.git \
+    pod install
 xcodebuild -workspace seafilePro.xcworkspace -scheme seafileApp \
   -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
   -derivedDataPath "$work/DerivedData" \
