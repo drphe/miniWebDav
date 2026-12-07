@@ -6,6 +6,8 @@ Mã nguồn gốc từ [haiwen/seafile-iOS](https://github.com/haiwen/seafile-iO
 
 ## Build IPA chưa ký
 
+Bạn có thể tải [Seafile-Simple-unsigned.ipa](dist/Seafile-Simple-unsigned.ipa) từ nhánh `seafile-ios`.
+
 Trên macOS có Xcode, iOS SDK và CocoaPods, chạy:
 
 ```sh

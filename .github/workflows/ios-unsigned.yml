@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   ipa:
@@ -28,3 +28,17 @@ jobs:
           name: Seafile-Simple-unsigned
           path: build/Seafile-Simple-unsigned.ipa
           if-no-files-found: error
+      - name: Publish the IPA to the source branch
+        if: github.ref == 'refs/heads/seafile-ios'
+        run: |
+          mkdir -p dist
+          cp build/Seafile-Simple-unsigned.ipa dist/
+          shasum -a 256 dist/Seafile-Simple-unsigned.ipa
+          git add -f dist/Seafile-Simple-unsigned.ipa
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Publish unsigned Seafile iOS IPA [skip ci]'
+          git push origin HEAD:refs/heads/seafile-ios
