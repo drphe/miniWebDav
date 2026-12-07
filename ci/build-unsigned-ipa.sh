@@ -22,12 +22,20 @@ xcodebuild -workspace seafilePro.xcworkspace -scheme seafileApp \
 
 app="$work/DerivedData/Build/Products/Release-iphoneos/SeafilePro.app"
 test -f "$app/Info.plist"
-binary="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")"
-xcrun lipo -verify_arch arm64 "$app/$binary"
-if codesign --display "$app" 2>/dev/null; then
-    echo 'The application is signed, so the unsigned IPA was not packaged.' >&2
-    exit 1
-fi
+for bundle in "$app" "$app"/PlugIns/*.appex; do
+    [[ -d "$bundle" ]] || continue
+    binary="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$bundle/Info.plist")"
+    executable="$bundle/$binary"
+    xcrun lipo "$executable" -verify_arch arm64
+    # Strip any ad-hoc signature the linker generated even with signing disabled.
+    if codesign --display "$executable" 2>/dev/null; then
+        codesign --remove-signature "$executable"
+    fi
+    if codesign --display "$bundle" 2>/dev/null || [[ -e "$bundle/embedded.mobileprovision" ]]; then
+        printf 'Signing data remains in %s\n' "$bundle" >&2
+        exit 1
+    fi
+done
 
 mkdir -p "$(dirname -- "$output")" "$work/Payload"
 ditto "$app" "$work/Payload/SeafilePro.app"
