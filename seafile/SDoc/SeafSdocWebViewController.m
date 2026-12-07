@@ -1207,11 +1207,13 @@ static dispatch_semaphore_t SeafSdocImageProcessingLimiter(void)
 /// Whether a compact-width sheet would cover the iPhone Duo system rail on the trailing edge.
 - (BOOL)sheetWouldCoverVerticalBar
 {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
     if (@available(iOS 27.1, *)) {
         return self.traitCollection.verticalBarEdge == UIVerticalBarEdgeTrailing
             && self.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassCompact
             && self.view.safeAreaInsets.right > 0;
     }
+#endif
     return NO;
 }
 

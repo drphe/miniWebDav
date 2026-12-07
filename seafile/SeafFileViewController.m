@@ -4920,9 +4920,11 @@ typedef NS_ENUM(NSInteger, ToolButtonTag) {
 
 /// Whether the system shows its vertical bar (the iPhone Duo side rail) for this view.
 - (BOOL)hasVerticalBar {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
     if (@available(iOS 27.1, *)) {
         return self.traitCollection.verticalBarEdge != UIVerticalBarEdgeUnspecified;
     }
+#endif
     return NO;
 }
 

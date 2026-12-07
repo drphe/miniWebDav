@@ -200,12 +200,15 @@ static SeafVideoPlayerViewController *activeVideoPlayer = nil;
     
     // Register for audio session interruptions so we can resume playback.
     // iOS 27 replaces the interruption notification with a resumption recommendation.
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000
     if (@available(iOS 27.0, *)) {
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(handleAudioSessionResumptionRecommendation:)
                                                      name:AVAudioSessionResumptionRecommendationNotification
                                                    object:audioSession];
-    } else {
+    } else
+#endif
+    {
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(handleAudioSessionInterruption:)
                                                      name:AVAudioSessionInterruptionNotification
@@ -252,6 +255,7 @@ static SeafVideoPlayerViewController *activeVideoPlayer = nil;
     }
 }
 
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000
 - (void)handleAudioSessionResumptionRecommendation:(NSNotification *)notification {
     if (@available(iOS 27.0, *)) {
         AVAudioSessionResumptionContext *context = notification.userInfo[AVAudioSessionResumptionContextKey];
@@ -261,6 +265,7 @@ static SeafVideoPlayerViewController *activeVideoPlayer = nil;
         }
     }
 }
+#endif
 
 - (void)resumePlaybackAfterInterruption {
     // Reactivate audio session and resume playback if possible

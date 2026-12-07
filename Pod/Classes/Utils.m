@@ -972,9 +972,11 @@ static CustomInputViewPresenterBlock _sharedCustomInputPresenter = nil;
 
 + (NSString *)filenameForAssetResource:(PHAssetResource *)resource
 {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000
     if (@available(iOS 27.0, *)) {
         return resource.filename;
     }
+#endif
     return resource.originalFilename;
 }
 
