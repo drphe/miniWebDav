@@ -75,19 +75,33 @@ func failure(_ message: String) -> NSError {
 
 final class DAVSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     let home: URL
-    let anchor: SecCertificate?
+    private let anchors: [SecCertificate]
     private let certificateDownload: Bool
+    private let allowSystemTrust: Bool
 
     init(_ account: Account) {
         home = account.url
-        anchor = account.certificate.flatMap { SecCertificateCreateWithData(nil, $0 as CFData) }
+        anchors = Self.certificates(account.certificate.map { [$0] } ?? [])
         certificateDownload = false
+        allowSystemTrust = anchors.isEmpty
+    }
+
+    init(transferHost: URL, certificates: [Data]) {
+        home = transferHost
+        anchors = Self.certificates(certificates)
+        certificateDownload = false
+        allowSystemTrust = true
+    }
+
+    private static func certificates(_ data: [Data]) -> [SecCertificate] {
+        data.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
     }
 
     init(certificateHost: URL) {
         home = certificateHost
-        anchor = nil
+        anchors = []
         certificateDownload = true
+        allowSystemTrust = false
     }
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
@@ -103,16 +117,25 @@ final class DAVSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
             completionHandler(.useCredential, URLCredential(trust: trust))
             return
         }
-        guard let anchor else { completionHandler(.performDefaultHandling, nil); return }
+        if anchors.isEmpty { completionHandler(.performDefaultHandling, nil); return }
+        if allowSystemTrust, SecTrustEvaluateWithError(trust, nil) {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+            return
+        }
 
         // Require the authenticated server name/IP to match, even when using an imported CA.
         let policy = SecPolicyCreateSSL(true, space.host as CFString)
         guard SecTrustSetPolicies(trust, policy) == errSecSuccess,
-              SecTrustSetAnchorCertificates(trust, [anchor] as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificates(trust, anchors as CFArray) == errSecSuccess,
               SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
               SecTrustEvaluateWithError(trust, nil)
         else { completionHandler(.rejectProtectionSpace, nil); return }
         completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        urlSession(session, didReceive: challenge, completionHandler: completionHandler)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -259,16 +282,18 @@ private final class DAVListing: NSObject, XMLParserDelegate {
 final class DAV {
     let account: Account
     private let session: URLSession
+    private let trust: DAVSessionDelegate
 
     init(_ account: Account, wifiOnly: Bool = false) {
         self.account = account
+        trust = DAVSessionDelegate(account)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCredentialStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 20
         configuration.allowsCellularAccess = !wifiOnly
         configuration.allowsExpensiveNetworkAccess = !wifiOnly
-        session = URLSession(configuration: configuration, delegate: DAVSessionDelegate(account), delegateQueue: nil)
+        session = URLSession(configuration: configuration, delegate: trust, delegateQueue: nil)
     }
 
     deinit { session.finishTasksAndInvalidate() }
@@ -322,30 +347,35 @@ final class DAV {
         query.httpBody = Data("<d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/><d:getetag/><d:getcontentlength/></d:prop></d:propfind>".utf8)
         let (data, response) = try await session.data(for: query)
         _ = try checked(response, accepts: 207..<208)
+        return try Self.directoryEntries(data, in: folder)
+    }
+
+    static func directoryEntries(_ data: Data, in folder: URL) throws -> [DAVEntry] {
         let listing = DAVListing()
         let parser = XMLParser(data: data)
         parser.shouldProcessNamespaces = true
         parser.externalEntityResolvingPolicy = .never
         parser.delegate = listing
-        guard parser.parse(), listing.multistatus else { throw failure("Danh sách WebDAV không hợp lệ.") }
+        guard parser.parse(), listing.multistatus,
+              let parent = URLComponents(url: folder, resolvingAgainstBaseURL: true),
+              let parentPath = pathSegments(parent.percentEncodedPath) else {
+            throw failure("Danh sách WebDAV không hợp lệ.")
+        }
         var entries: [DAVEntry] = []
-        let parent = URLComponents(url: folder, resolvingAgainstBaseURL: true)!
-        let prefix = parent.percentEncodedPath.hasSuffix("/") ? parent.percentEncodedPath : parent.percentEncodedPath + "/"
+        var seen = Set<URL>()
         for resource in listing.resources {
-            // A response can identify a file, but cannot authorize another host or folder.
             guard let resolved = URL(string: resource.href, relativeTo: folder)?.absoluteURL,
                   let target = URLComponents(url: resolved, resolvingAgainstBaseURL: true),
-                  target.host == parent.host, target.scheme == parent.scheme, target.port == parent.port,
+                  sameOrigin(parent, target),
                   target.user == nil, target.password == nil, target.query == nil, target.fragment == nil,
-                  target.percentEncodedPath.hasPrefix(prefix)
-            else { continue }
-            let raw = String(target.percentEncodedPath.dropFirst(prefix.count))
-            let child = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
-            guard let name = child.removingPercentEncoding, !name.isEmpty, name != ".", name != "..",
-                  !name.contains("/"), !name.contains("\\"), !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
-            else { continue }
-            entries.append(DAVEntry(url: folder.appendingPathComponent(name, isDirectory: resource.isFolder),
-                                    name: name, directory: resource.isFolder, etag: resource.etag, size: resource.size))
+                  let parts = pathSegments(target.percentEncodedPath),
+                  parts.count == parentPath.count + 1,
+                  parts.dropLast().elementsEqual(parentPath),
+                  let name = parts.last else { continue }
+            let url = folder.appendingPathComponent(name, isDirectory: resource.isFolder)
+            if seen.insert(url).inserted {
+                entries.append(DAVEntry(url: url, name: name, directory: resource.isFolder, etag: resource.etag, size: resource.size))
+            }
         }
         return entries.sorted {
             if $0.directory != $1.directory { return $0.directory }
@@ -353,10 +383,28 @@ final class DAV {
         }
     }
 
+    static func sameOrigin(_ a: URLComponents, _ b: URLComponents) -> Bool {
+        guard let scheme = a.scheme?.lowercased(), scheme == b.scheme?.lowercased(),
+              let host = a.host?.lowercased(), host == b.host?.lowercased() else { return false }
+        let defaultPort = scheme == "https" ? 443 : 80
+        return (a.port ?? defaultPort) == (b.port ?? defaultPort)
+    }
+
+    private static func pathSegments(_ path: String) -> [String]? {
+        var names: [String] = []
+        for raw in path.split(separator: "/") {
+            guard let name = raw.removingPercentEncoding, !name.isEmpty, name != ".", name != "..",
+                  !name.contains("/"), !name.contains("\\"), !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+            else { return nil }
+            names.append(name)
+        }
+        return names
+    }
+
     func download(_ url: URL, etag: String? = nil, progress: TransferProgress? = nil) async throws -> URL {
         var download = request(url, "GET")
         if let etag { download.setValue(etag, forHTTPHeaderField: "If-Match") }
-        let (file, response) = try await session.download(for: download, delegate: progress)
+        let (file, response) = try await session.download(for: download, delegate: progress.map { TransferProgress(trust: trust, $0.report) })
         do {
             _ = try checked(response, accepts: 200..<201)
             return file
@@ -412,7 +460,21 @@ final class DAV {
 
 final class TransferProgress: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     let report: @Sendable (Int64, Int64) -> Void
-    init(_ report: @escaping @Sendable (Int64, Int64) -> Void) { self.report = report }
+    private let trust: DAVSessionDelegate?
+
+    init(trust: DAVSessionDelegate? = nil, _ report: @escaping @Sendable (Int64, Int64) -> Void) {
+        self.trust = trust
+        self.report = report
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        if let trust {
+            trust.urlSession(session, didReceive: challenge, completionHandler: completionHandler)
+        } else {
+            completionHandler(.performDefaultHandling, nil)
+        }
+    }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {

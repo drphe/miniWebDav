@@ -13,7 +13,7 @@ final class PhoneReceiver: ObservableObject {
             !fileName.isEmpty && fileName.utf8.count <= 240 && ![".", ".."].contains(fileName) &&
                 !fileName.hasPrefix(".") && !fileName.contains("/") && !fileName.contains("\\") &&
                 !fileName.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) &&
-                size >= 0 && size <= 2_000_000_000
+                size >= 0 && size <= 2 * 1024 * 1024 * 1024
         }
     }
 
@@ -39,7 +39,7 @@ final class PhoneReceiver: ObservableObject {
         let key: String
         let files: [String: FileOffer]
         var tokens: [String: String]
-        let expiry: Date
+        var expiry: Date
         var uploading: String?
     }
 
@@ -47,6 +47,7 @@ final class PhoneReceiver: ObservableObject {
     @Published var prompt: Prompt?
     @Published var status = ""
     @Published var received = 0
+    @Published private(set) var progress: NetworkMeter?
     private var listener: NWListener?
     private var pending: CheckedContinuation<Bool, Never>?
     private var ticket: Ticket?
@@ -91,6 +92,7 @@ final class PhoneReceiver: ObservableObject {
         active = false
         decide(false)
         ticket = nil
+        progress = nil
         for connection in connections.values { connection.cancel() }
         connections.removeAll()
         status = "Đã tắt nhận tệp."
@@ -138,21 +140,29 @@ final class PhoneReceiver: ObservableObject {
         }
         ticket?.uploading = file
         status = "Đang nhận " + offered.fileName
+        progress = NetworkMeter(total: offered.size)
         return offered
+    }
+
+    fileprivate func update(session: String, file: String, bytes: Int64) {
+        guard ticket?.key == session, ticket?.uploading == file else { return }
+        progress?.bytes = bytes
     }
 
     fileprivate func finish(session: String, file: String, saved: Bool) {
         guard ticket?.key == session, ticket?.uploading == file else { return }
         ticket?.uploading = nil
+        progress = nil
         guard saved else { status = "Tệp nhận bị gián đoạn."; return }
         ticket?.tokens.removeValue(forKey: file)
+        ticket?.expiry = Date().addingTimeInterval(600)
         received += 1
         status = "Đã nhận \(received) tệp vào Download."
         if ticket?.tokens.isEmpty == true { ticket = nil }
     }
 
     fileprivate func cancel(session: String, source: String) {
-        if ticket?.key == session, ticket?.source == source { ticket = nil }
+        if ticket?.key == session, ticket?.source == source { ticket = nil; progress = nil }
     }
 
     private func take(_ connection: NWConnection) {
@@ -168,10 +178,6 @@ final class PhoneReceiver: ObservableObject {
                 await self.release(id)
             }
         }
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 600_000_000_000)
-            self?.connections[id]?.cancel()
-        }
     }
 
     private func release(_ id: UUID) { connections.removeValue(forKey: id) }
@@ -180,6 +186,7 @@ final class PhoneReceiver: ObservableObject {
 private final class PhoneHTTP {
     let connection: NWConnection
     private var buffer = Data()
+    private let idle: ReceiveIdleMonitor
 
     struct IncomingRequest {
         let method: String
@@ -187,9 +194,13 @@ private final class PhoneHTTP {
         let length: Int64
     }
 
-    init(_ connection: NWConnection) { self.connection = connection }
+    init(_ connection: NWConnection) {
+        self.connection = connection
+        idle = ReceiveIdleMonitor(connection)
+    }
 
     func handle(_ receiver: PhoneReceiver, source: String) async {
+        defer { idle.timer.cancel() }
         do {
             let request = try await head()
             switch (request.method, request.url.path) {
@@ -210,7 +221,9 @@ private final class PhoneHTTP {
                 guard let offer = await receiver.begin(session: session, file: id, token: token, source: source, length: request.length)
                 else { try await reply(403); return }
                 do {
-                    try await save(offer)
+                    try await save(offer) { bytes in
+                        await receiver.update(session: session, file: id, bytes: bytes)
+                    }
                     await receiver.finish(session: session, file: id, saved: true)
                     try await reply(200)
                 } catch {
@@ -250,7 +263,7 @@ private final class PhoneHTTP {
             if name == "transfer-encoding" { throw failure("Request lỗi.") }
             if name == "content-length" {
                 guard length == nil, let value = Int64(fields[1].trimmingCharacters(in: .whitespaces)),
-                      (0...2_000_000_000).contains(value) else { throw failure("Kích thước tệp lỗi.") }
+                      (0...2 * 1024 * 1024 * 1024).contains(value) else { throw failure("Kích thước tệp lỗi.") }
                 length = value
             }
         }
@@ -258,13 +271,15 @@ private final class PhoneHTTP {
     }
 
     private func packet() async throws -> Data {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+        let data = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
             connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, error in
                 if let error { continuation.resume(throwing: error) }
                 else if let data, !data.isEmpty { continuation.resume(returning: data) }
                 else { continuation.resume(throwing: failure("Kết nối bị ngắt.")) }
             }
         }
+        idle.mark()
+        return data
     }
 
     private func bytes(_ length: Int) async throws -> Data {
@@ -274,7 +289,7 @@ private final class PhoneHTTP {
         return result
     }
 
-    private func save(_ offer: PhoneReceiver.FileOffer) async throws {
+    private func save(_ offer: PhoneReceiver.FileOffer, progress: (Int64) async -> Void) async throws {
         let files = FileManager.default
         let directory = await PhoneReceiver.downloads
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -284,10 +299,16 @@ private final class PhoneHTTP {
         let output = try FileHandle(forWritingTo: temporary)
         defer { try? output.close() }
         var remaining = offer.size
+        var lastUpdate = ProcessInfo.processInfo.systemUptime
         while remaining > 0 {
             let amount = Int(min(remaining, 65_536))
             try output.write(contentsOf: try await bytes(amount))
             remaining -= Int64(amount)
+            let now = ProcessInfo.processInfo.systemUptime
+            if remaining == 0 || now - lastUpdate >= 0.25 {
+                await progress(offer.size - remaining)
+                lastUpdate = now
+            }
         }
         try output.synchronize()
         let original = directory.appendingPathComponent(offer.fileName)
@@ -313,4 +334,23 @@ private final class PhoneHTTP {
             })
         }
     }
+}
+
+
+private final class ReceiveIdleMonitor: @unchecked Sendable {
+    let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+    private let lock = NSLock()
+    private var lastData = ProcessInfo.processInfo.systemUptime
+
+    init(_ connection: NWConnection) {
+        timer.schedule(deadline: .now() + .seconds(30), repeating: .seconds(5))
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            let expired = self.lock.withLock { ProcessInfo.processInfo.systemUptime - self.lastData >= 120 }
+            if expired { connection.cancel() }
+        }
+        timer.resume()
+    }
+
+    func mark() { lock.withLock { lastData = ProcessInfo.processInfo.systemUptime } }
 }

@@ -28,23 +28,24 @@ private struct TransferLink {
         host = root
     }
 
-    func push(_ files: [URL], certificate: Data?,
+    func push(_ files: [URL], certificates: [Data],
               progress: @escaping @Sendable (Int, Int, Int64, Int64) -> Void) async throws {
         let config = URLSessionConfiguration.ephemeral
         config.urlCredentialStorage = nil
         config.httpShouldSetCookies = false
-        config.timeoutIntervalForRequest = 20
-        let peer = Account(url: host, user: "", password: "", certificate: certificate)
-        let session = URLSession(configuration: config, delegate: DAVSessionDelegate(peer), delegateQueue: nil)
+        config.timeoutIntervalForRequest = 120
+        config.timeoutIntervalForResource = 6 * 60 * 60
+        let trust = DAVSessionDelegate(transferHost: host, certificates: certificates)
+        let session = URLSession(configuration: config, delegate: trust, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
 
         struct Status: Decodable { let upload: Bool; let destination: Bool }
-        let (data, response) = try await session.data(from: endpoint.appendingPathComponent("state"))
+        let (data, response) = try await session.data(for: URLRequest(url: endpoint.appendingPathComponent("state"), timeoutInterval: 15))
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
               let status = try? JSONDecoder().decode(Status.self, from: data), status.upload, status.destination else {
             throw failure("Mã đã hết hạn hoặc PC chưa mở Nhận và chọn thư mục lưu.")
         }
-        var kind = URLRequest(url: endpoint.appendingPathComponent("kind"))
+        var kind = URLRequest(url: endpoint.appendingPathComponent("kind"), timeoutInterval: 15)
         kind.httpMethod = "PUT"
         kind.httpBody = Data("file".utf8)
         let (_, updated) = try await session.data(for: kind)
@@ -65,7 +66,9 @@ private struct TransferLink {
                 .union(.init(charactersIn: "-_.~"))
             request.setValue(file.lastPathComponent.addingPercentEncoding(withAllowedCharacters: allowed), forHTTPHeaderField: "X-Transfer-Name")
             progress(index, files.count, 0, Int64(size))
-            let updates = TransferProgress { done, total in progress(index, files.count, done, total) }
+            let updates = TransferProgress(trust: trust) { done, total in
+                progress(index, files.count, done, total > 0 ? total : Int64(size))
+            }
             let (body, response) = try await session.upload(for: request, fromFile: file, delegate: updates)
             guard let http = response as? HTTPURLResponse, http.statusCode == 201 else {
                 let message = String(data: Data(body.prefix(256)), encoding: .utf8) ?? ""
@@ -76,72 +79,88 @@ private struct TransferLink {
     }
 }
 
+struct NetworkMeter {
+    var bytes: Int64 = 0
+    var total: Int64
+    private let start = ProcessInfo.processInfo.systemUptime
+
+    init(total: Int64) { self.total = total }
+
+    var fraction: Double { min(1, max(0, Double(bytes) / Double(max(total, 1)))) }
+
+    var detail: String {
+        let sizes = StorageTools.display(bytes) + " / " + StorageTools.display(total)
+        guard let rate else { return sizes }
+        return sizes + " · " + StorageTools.display(Int64(rate)) + "/s"
+    }
+
+    var remaining: String? {
+        guard total > bytes, let rate else { return nil }
+        let seconds = Int(min(Double(Int.max / 2), ceil(Double(total - bytes) / rate)))
+        if seconds >= 3600 { return "Còn khoảng \(seconds / 3600) giờ \(seconds % 3600 / 60) phút" }
+        if seconds >= 60 { return "Còn khoảng \(seconds / 60) phút \(seconds % 60) giây" }
+        return "Còn khoảng \(seconds) giây"
+    }
+
+    private var rate: Double? {
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        return elapsed >= 1 && bytes > 0 ? Double(bytes) / elapsed : nil
+    }
+}
+
 struct TransferView: View {
     let accounts: [Account]
     @StateObject private var receiver = PhoneReceiver()
     @Environment(\.scenePhase) private var phase
     @State private var panel: Panel?
     @State private var chosen: [URL] = []
-
-    private enum Panel: String, Identifiable {
-        case scanner, files
-        var id: String { rawValue }
-    }
     @State private var link: TransferLink?
     @State private var sending: Task<Void, Never>?
-    @State private var fraction = 0.0
+    @State private var outbound: NetworkMeter?
+    @State private var sent = 0
     @State private var message = ""
+    @State private var certificate: LocalCertificate?
+    @State private var loadingCertificate = false
+    @State private var setupPort = ""
+    @State private var needsCertificate = false
+
+    private enum Panel: String, Identifiable {
+        case scanner, files, trust
+        var id: String { rawValue }
+    }
 
     var body: some View {
-        Form {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 14) {
                     Button { Task { await scan() } } label: {
                         transferCard("Gửi", detail: "Quét QR trên PC", symbol: "arrow.up.right", color: .teal)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(sending != nil)
+                    }.buttonStyle(.plain).disabled(sending != nil)
                     Button {
                         if receiver.active { receiver.stop() } else { receiver.start() }
                     } label: {
                         transferCard(receiver.active ? "Dừng nhận" : "Nhận",
                                      detail: receiver.active ? "Đang chờ tệp" : "Nhận qua Wi-Fi",
                                      symbol: receiver.active ? "stop.fill" : "arrow.down.left", color: .blue)
-                    }
-                    .buttonStyle(.plain)
+                    }.buttonStyle(.plain)
                 }
-                .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 12, trailing: 0))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            }
-            if let link {
-                Section("Gửi tệp tới PC") {
-                    Text(link.host.absoluteString).font(.footnote)
-                    if sending != nil {
-                        ProgressView(value: fraction)
-                        Button("Hủy gửi", role: .cancel) { sending?.cancel() }
-                    } else {
-                        Button { panel = .files } label: { Label("Chọn tệp", systemImage: "folder") }
-                        if !chosen.isEmpty {
-                            ForEach(chosen, id: \.self) { file in
-                                Label(file.lastPathComponent, systemImage: "doc").lineLimit(2)
-                            }
-                            Button { send(chosen) } label: {
-                                Label("Gửi \(chosen.count) tệp", systemImage: "paperplane.fill")
-                            }
-                            .buttonStyle(.borderedProminent)
+                if let link { sendPanel(link) }
+                if !receiver.status.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label(receiver.status, systemImage: "arrow.down.to.line").font(.subheadline.weight(.semibold))
+                        if let meter = receiver.progress { meterView(meter) }
+                        if receiver.active && receiver.progress == nil {
+                            Text("Trên PC, chọn Gửi → LocalSend → TranferIt iPhone.")
+                                .font(.footnote).foregroundStyle(.secondary)
                         }
+                        Text("Tệp → Trên iPhone → TranferIt → Download")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+                if !message.isEmpty { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
-            if !receiver.status.isEmpty {
-                Section("Nhận qua Wi-Fi") {
-                    Text(receiver.status)
-                    if receiver.active { Text("Trên PC, vào Gửi → LocalSend và chọn TranferIt iPhone.") }
-                    Text("Tệp → Trên iPhone → TranferIt → Download").font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            if !message.isEmpty { Text(message).font(.footnote) }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
         }
         .tranferGlassPage()
         .navigationTitle("Truyền tệp")
@@ -165,9 +184,9 @@ struct TransferView: View {
                 TransferDocumentPicker { files in
                     chosen = files
                     panel = nil
-                } cancel: {
-                    panel = nil
-                }
+                } cancel: { panel = nil }
+            case .trust:
+                if let certificate { certificatePanel(certificate) }
             }
         }
         .alert(item: $receiver.prompt) { offer in
@@ -176,25 +195,105 @@ struct TransferView: View {
                   primaryButton: .default(Text("Nhận")) { receiver.decide(true) },
                   secondaryButton: .cancel(Text("Từ chối")) { receiver.decide(false) })
         }
-        .onChange(of: phase) { if $0 == .background, receiver.active { receiver.stop() } }
-        .onDisappear { if receiver.active { receiver.stop() } }
+        .onChange(of: sending != nil || receiver.progress != nil) { UIApplication.shared.isIdleTimerDisabled = $0 }
+        .onChange(of: phase) {
+            if $0 == .background, receiver.active { receiver.stop() }
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            if receiver.active { receiver.stop() }
+        }
+    }
+
+    private func sendPanel(_ link: TransferLink) -> some View {
+        VStack(alignment: .leading, spacing: 13) {
+            Label(link.host.absoluteString, systemImage: "desktopcomputer")
+                .font(.subheadline.weight(.semibold)).textSelection(.enabled)
+            if sending != nil {
+                Text("\(sent)/\(chosen.count) tệp đã gửi").font(.footnote).monospacedDigit()
+                if let outbound { meterView(outbound) }
+                else { ProgressView("Đang kết nối…").font(.footnote) }
+                Button("Hủy gửi", role: .cancel) { sending?.cancel() }.buttonStyle(.bordered)
+            } else {
+                Button { panel = .files } label: { Label("Chọn tệp", systemImage: "folder") }
+                    .buttonStyle(.bordered)
+                ForEach(chosen, id: \.self) { file in
+                    Label(file.lastPathComponent, systemImage: "doc").lineLimit(2).font(.subheadline)
+                }
+                if !chosen.isEmpty {
+                    Button { send(chosen) } label: {
+                        HStack {
+                            Label("Gửi \(chosen.count) tệp", systemImage: "paperplane.fill")
+                            Spacer()
+                            Image(systemName: "arrow.right")
+                        }
+                        .font(.headline).foregroundStyle(.white)
+                        .padding(.horizontal, 19).frame(minHeight: 54)
+                        .background(
+                            LinearGradient(colors: [Color(red: 0.06, green: 0.52, blue: 0.51), Color(red: 0.02, green: 0.34, blue: 0.42)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: RoundedRectangle(cornerRadius: 18)
+                        )
+                    }.buttonStyle(.plain)
+                }
+                if link.host.scheme == "https" {
+                    Button { Task { await fetchCertificate(link.host) } } label: {
+                        Label(loadingCertificate ? "Đang tải chứng chỉ…" : "Cài chứng chỉ cho PC này", systemImage: "checkmark.shield")
+                            .font(.footnote.weight(needsCertificate ? .semibold : .regular))
+                    }.disabled(loadingCertificate)
+                    if needsCertificate {
+                        TextField("Cổng cài chứng chỉ (nếu cần)", text: $setupPort)
+                            .keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+                    }
+                }
+            }
+        }
+    }
+
+    private func certificatePanel(_ candidate: LocalCertificate) -> some View {
+        NavigationStack {
+            Form {
+                Section("Địa chỉ PC") { Text(candidate.host.absoluteString) }
+                Section("SHA-256") {
+                    Text(candidate.fingerprint).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                    Text("Đối chiếu mã với tab Kết nối trên PC, rồi xác nhận cài cho địa chỉ này.").font(.footnote)
+                }
+                Button("Mã khớp · Cài chứng chỉ") {
+                    UserDefaults.standard.set(candidate.data, forKey: trustKey(for: candidate.host))
+                    needsCertificate = false
+                    message = "Đã lưu chứng chỉ cho PC này. Bấm Gửi để thử lại."
+                    panel = nil
+                }.buttonStyle(.borderedProminent)
+            }
+            .tranferGlassPage()
+            .navigationTitle("Chứng chỉ PC")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Hủy") { panel = nil } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func meterView(_ meter: NetworkMeter) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ProgressView(value: meter.fraction)
+            Text(meter.detail).monospacedDigit().font(.footnote).foregroundStyle(.secondary)
+            if let eta = meter.remaining { Text(eta).font(.footnote.weight(.semibold)).monospacedDigit() }
+        }
     }
 
     private func transferCard(_ title: String, detail: String, symbol: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 11) {
             Image(systemName: symbol)
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(color)
-                .frame(width: 46, height: 46)
-                .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 15))
+                .font(.title2.weight(.semibold)).foregroundStyle(color)
+                .frame(width: 43, height: 43)
+                .background(color.opacity(0.11), in: Circle())
             Text(title).font(.title3.bold()).foregroundStyle(.primary)
-            Text(detail).font(.caption).foregroundStyle(.secondary)
-                .lineLimit(2)
+            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
         }
-        .frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 103, alignment: .topLeading)
         .padding(16)
-        .background { GlassSurface(radius: 22) }
-        .contentShape(RoundedRectangle(cornerRadius: 22))
+        .background { GlassSurface(radius: 24) }
+        .contentShape(RoundedRectangle(cornerRadius: 24))
     }
 
     private func scan() async {
@@ -204,28 +303,63 @@ struct TransferView: View {
         }
         link = nil
         chosen = []
+        certificate = nil
+        setupPort = ""
+        needsCertificate = false
         panel = .scanner
+    }
+
+    private func trustKey(for host: URL) -> String {
+        "qrCA." + (host.host?.lowercased() ?? "") + ":" + String(host.port ?? 443)
+    }
+
+    private func fetchCertificate(_ host: URL) async {
+        let port = Int(setupPort)
+        if !setupPort.isEmpty, port.map({ !(1...65535).contains($0) }) ?? true {
+            message = "Cổng cài chứng chỉ phải từ 1 đến 65535."
+            return
+        }
+        loadingCertificate = true
+        defer { loadingCertificate = false }
+        do {
+            certificate = try await LocalCertificate.download(from: host, setupPort: port)
+            panel = .trust
+        } catch { message = connectionMessage(error) }
     }
 
     private func send(_ files: [URL]) {
         guard let link, sending == nil, !files.isEmpty else { return }
-        fraction = 0
-        let certificate = accounts.first { $0.url == link.host }?.certificate
+        outbound = nil
+        sent = 0
+        message = ""
+        let pinned = UserDefaults.standard.data(forKey: trustKey(for: link.host))
+        let anchors = pinned.map { [$0] } ?? Array(Set(accounts.compactMap(\.certificate)))
         sending = Task {
-            defer { sending = nil }
+            defer { sending = nil; outbound = nil }
             do {
-                try await link.push(files, certificate: certificate) { done, count, bytes, total in
+                try await link.push(files, certificates: anchors) { done, _, bytes, total in
                     Task { @MainActor in
-                        guard sending != nil else { return }
-                        let part = total > 0 ? Double(bytes) / Double(total) : 0
-                        fraction = min(1, (Double(done) + part) / Double(count))
-                        message = "\(done)/\(count) tệp"
+                        guard sending != nil, done >= sent else { return }
+                        if done > sent || outbound == nil {
+                            outbound = total > 0 ? NetworkMeter(total: total) : nil
+                        }
+                        sent = done
+                        outbound?.bytes = bytes
                     }
                 }
                 chosen = []
                 message = "Đã gửi \(files.count) tệp."
             } catch {
-                message = Task.isCancelled ? "Đã hủy gửi." : connectionMessage(error)
+                let code = (error as? URLError)?.code
+                let trustErrors: Set<URLError.Code> = [.serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+                                                       .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+                                                       .secureConnectionFailed, .cancelled]
+                needsCertificate = !Task.isCancelled && link.host.scheme == "https" && code.map { trustErrors.contains($0) } == true
+                if needsCertificate {
+                    message = "Chưa xác minh được chứng chỉ của địa chỉ PC trong QR. Bấm Cài chứng chỉ cho PC này rồi thử lại."
+                } else {
+                    message = Task.isCancelled ? "Đã hủy gửi." : connectionMessage(error)
+                }
             }
         }
     }

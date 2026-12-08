@@ -936,10 +936,10 @@ private struct TranferBackdrop: View {
 
     var body: some View {
         ZStack {
-            (scheme == .dark ? Color(red: 0.05, green: 0.09, blue: 0.13) : Color(red: 0.92, green: 0.96, blue: 0.98))
-            RadialGradient(colors: [Color.teal.opacity(scheme == .dark ? 0.37 : 0.23), .clear],
+            (scheme == .dark ? Color(red: 0.05, green: 0.09, blue: 0.13) : Color(red: 0.965, green: 0.977, blue: 0.988))
+            RadialGradient(colors: [Color.teal.opacity(scheme == .dark ? 0.37 : 0.16), .clear],
                            center: .topTrailing, startRadius: 12, endRadius: 360)
-            RadialGradient(colors: [Color.blue.opacity(scheme == .dark ? 0.25 : 0.18), .clear],
+            RadialGradient(colors: [Color.blue.opacity(scheme == .dark ? 0.25 : 0.11), .clear],
                            center: .bottomLeading, startRadius: 10, endRadius: 380)
         }.ignoresSafeArea()
     }
@@ -947,17 +947,28 @@ private struct TranferBackdrop: View {
 
 struct GlassSurface: View {
     var radius: CGFloat = 24
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        shape.fill(.regularMaterial)
-            .overlay {
-                shape.strokeBorder(
-                    LinearGradient(colors: [.white.opacity(0.66), .white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: 1
-                )
+        Group {
+            if #available(iOS 26.0, *) {
+                Color.clear.glassEffect(.regular, in: shape)
+            } else {
+                shape.fill(.thinMaterial)
+                    .overlay {
+                        shape.fill(LinearGradient(colors: [.white.opacity(scheme == .dark ? 0.14 : 0.48), .clear],
+                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
+                    }
             }
-            .shadow(color: .black.opacity(0.16), radius: 20, y: 10)
+        }
+        .overlay {
+            shape.strokeBorder(
+                LinearGradient(colors: [.white.opacity(0.76), .white.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                lineWidth: 1
+            )
+        }
+        .shadow(color: .black.opacity(scheme == .dark ? 0.16 : 0.06), radius: 11, y: 5)
     }
 }
 

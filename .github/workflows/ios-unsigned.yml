@@ -20,6 +20,10 @@ jobs:
       - uses: actions/checkout@v5
       - name: Check Xcode
         run: xcodebuild -version
+      - name: Check WebDAV listing fixtures
+        run: |
+          xcrun swiftc ios/DAV.swift ci/DAVListingChecks.swift -o "$RUNNER_TEMP/tranferit-dav-checks"
+          "$RUNNER_TEMP/tranferit-dav-checks"
       - name: Build device app and package unsigned IPA
         run: ci/build-unsigned-ipa.sh
       - uses: actions/upload-artifact@v5
