@@ -404,7 +404,13 @@ final class DAV {
     func download(_ url: URL, etag: String? = nil, progress: TransferProgress? = nil) async throws -> URL {
         var download = request(url, "GET")
         if let etag { download.setValue(etag, forHTTPHeaderField: "If-Match") }
-        let (file, response) = try await session.download(for: download, delegate: progress.map { TransferProgress(trust: trust, $0.report) })
+        let file: URL
+        let response: URLResponse
+        if let progress {
+            (file, response) = try await InteractiveDownload(trust: trust, progress: progress.report).run(download)
+        } else {
+            (file, response) = try await session.download(for: download)
+        }
         do {
             _ = try checked(response, accepts: 200..<201)
             return file
@@ -457,6 +463,99 @@ final class DAV {
     }
 }
 
+
+private final class InteractiveDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private typealias Payload = (URL, URLResponse)
+    private let trust: DAVSessionDelegate
+    private let progress: @Sendable (Int64, Int64) -> Void
+    private let lock = NSLock()
+    private var task: URLSessionDownloadTask?
+    private var cancelled = false
+    private var continuation: CheckedContinuation<Payload, Error>?
+    // These fields are only accessed by the serial delegate queue.
+    private var savedFile: URL?
+    private var saveError: Error?
+    private var lastUpdate: TimeInterval = 0
+
+    init(trust: DAVSessionDelegate, progress: @escaping @Sendable (Int64, Int64) -> Void) {
+        self.trust = trust
+        self.progress = progress
+    }
+
+    func run(_ request: URLRequest) async throws -> (URL, URLResponse) {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCredentialStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.timeoutIntervalForRequest = 45
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.withLock {
+                    guard !cancelled else {
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+                    self.continuation = continuation
+                    let task = session.downloadTask(with: request)
+                    task.priority = URLSessionTask.highPriority
+                    self.task = task
+                    task.resume()
+                }
+            }
+        } onCancel: {
+            let task = self.lock.withLock { self.cancelled = true; return self.task }
+            task?.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        trust.urlSession(session, didReceive: challenge, completionHandler: completionHandler)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        trust.urlSession(session, didReceive: challenge, completionHandler: completionHandler)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData count: Int64, totalBytesWritten written: Int64, totalBytesExpectedToWrite total: Int64) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastUpdate >= 0.2 || written == total {
+            lastUpdate = now
+            progress(written, total)
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        do {
+            try FileManager.default.moveItem(at: location, to: target)
+            savedFile = target
+        } catch { saveError = error }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let (pending, wasCancelled) = lock.withLock {
+            let value = (continuation, cancelled)
+            continuation = nil
+            self.task = nil
+            return value
+        }
+        if !wasCancelled, error == nil, let savedFile, let response = task.response {
+            pending?.resume(returning: (savedFile, response))
+        } else {
+            if let savedFile { try? FileManager.default.removeItem(at: savedFile) }
+            pending?.resume(throwing: error ?? saveError ?? (wasCancelled ? CancellationError() : failure("Không lưu được tệp tải xuống.")))
+        }
+    }
+}
 
 final class TransferProgress: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     let report: @Sendable (Int64, Int64) -> Void

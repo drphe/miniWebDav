@@ -25,7 +25,8 @@ enum StorageTools {
 
     static func display(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 
-    static func cachedFile(_ dav: DAV, _ item: DAVEntry, progress: TransferProgress? = nil) async throws -> URL {
+    static func cachedFile(_ dav: DAV, _ item: DAVEntry, progress: TransferProgress? = nil,
+                           willDownload: @Sendable () async -> Void = {}) async throws -> URL {
         let identity = dav.account.id + item.url.absoluteString + (item.etag ?? UUID().uuidString)
         let key = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
         let files = FileManager.default
@@ -33,6 +34,8 @@ enum StorageTools {
         let destination = directory.appendingPathComponent(item.name)
         if files.fileExists(atPath: destination.path) { return destination }
 
+        await willDownload()
+        try Task.checkCancellation()
         let temporary = try await dav.download(item.url, etag: item.etag.flatMap { $0.hasPrefix("W/") ? nil : $0 }, progress: progress)
         defer { try? files.removeItem(at: temporary) }
         try Task.checkCancellation()

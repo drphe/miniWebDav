@@ -89,7 +89,7 @@ struct NetworkMeter {
     var fraction: Double { min(1, max(0, Double(bytes) / Double(max(total, 1)))) }
 
     var detail: String {
-        let sizes = StorageTools.display(bytes) + " / " + StorageTools.display(total)
+        let sizes = StorageTools.display(bytes) + (total > 0 ? " / " + StorageTools.display(total) : "")
         guard let rate else { return sizes }
         return sizes + " · " + StorageTools.display(Int64(rate)) + "/s"
     }

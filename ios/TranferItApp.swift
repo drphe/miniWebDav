@@ -46,10 +46,12 @@ struct TranferItApp: App {
                     NavigationStack { LoginView(model: model) }
                 }
             }
+            .environmentObject(model)
             .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
             .tint(Color(red: 0.04, green: 0.42, blue: 0.39))
             .onChange(of: phase) {
                 if $0 == .background { model.lockIfEnabled(); model.schedule() }
+                if $0 == .active { model.resumeAfterPreview() }
             }
             .task(id: model.automaticTask(when: phase)) {
                 guard model.automaticTask(when: phase) != nil else { return }
@@ -77,6 +79,17 @@ final class AppModel: ObservableObject {
     private var authenticating = false
     private var job: Task<[String], Never>?
     private var jobID: UUID?
+    private var currentRequest: SyncRequest?
+    private var deferredRequest: SyncRequest?
+    private var yieldedJob: UUID?
+    private var previews = Set<UUID>()
+
+    private struct SyncRequest {
+        let accountID: String
+        let settings: SyncSettings
+        let folders: Bool
+        let camera: Bool
+    }
     @Published var progressLabel = ""
     @Published var completed = 0
     @Published var total: Int?
@@ -113,6 +126,7 @@ final class AppModel: ObservableObject {
 
     func switchTo(_ next: Account?) {
         guard !syncing else { return }
+        deferredRequest = nil
         account = next
         settings = next.map(SyncSettings.load) ?? .init()
         UserDefaults.standard.set(next?.id, forKey: "activeHost")
@@ -153,21 +167,61 @@ final class AppModel: ObservableObject {
     }
 
     func stopSync() async {
-        guard let running = job, let id = jobID else { return }
+        let hadDeferred = deferredRequest != nil
+        deferredRequest = nil
+        yieldedJob = nil
+        guard let running = job, let id = jobID else {
+            if hadDeferred { status = "Đã dừng đồng bộ." }
+            return
+        }
         running.cancel()
         _ = await running.value
         if jobID == id { finishSync(id); status = "Đã dừng đồng bộ." }
+    }
+
+    func prioritizePreview(_ id: UUID) {
+        guard previews.insert(id).inserted, previews.count == 1,
+              let job, let jobID, let currentRequest else { return }
+        deferredRequest = currentRequest
+        yieldedJob = jobID
+        status = "Tạm dừng đồng bộ để ưu tiên tải tệp."
+        job.cancel()
+    }
+
+    func finishPreview(_ id: UUID) {
+        if previews.remove(id) != nil { resumeAfterPreview() }
+    }
+
+    func resumeAfterPreview() {
+        guard previews.isEmpty, !syncing, !locked, UIApplication.shared.applicationState == .active,
+              let request = deferredRequest else { return }
+        deferredRequest = nil
+        guard request.accountID == account?.id, request.settings == settings else {
+            status = ""
+            return
+        }
+        Task { await sync(folders: request.folders, camera: request.camera) }
     }
 
     private func finishSync(_ id: UUID) {
         guard jobID == id else { return }
         jobID = nil
         job = nil
+        yieldedJob = nil
+        currentRequest = nil
         syncing = false
+        resumeAfterPreview()
     }
 
     func sync(folders: Bool, camera: Bool, background: Bool = false) async {
         guard !syncing, let account, !settings.share.isEmpty, !Task.isCancelled, folders || camera else { return }
+        let request = SyncRequest(accountID: account.id, settings: settings, folders: folders, camera: camera)
+        guard previews.isEmpty else {
+            if !background && deferredRequest == nil { deferredRequest = request }
+            return
+        }
+        deferredRequest = nil
+        currentRequest = request
         let selected = settings
         syncing = true
         status = ""
@@ -195,12 +249,14 @@ final class AppModel: ObservableObject {
         job = running
         let messages = await withTaskCancellationHandler { await running.value } onCancel: { running.cancel() }
         guard jobID == id else { return }
-        if running.isCancelled { status = "Đã dừng đồng bộ." }
+        if running.isCancelled {
+            if yieldedJob != id { status = "Đã dừng đồng bộ." }
+        }
         else if !messages.isEmpty { status = messages.joined(separator: "\n") }
     }
 
     private func updateProgress(_ id: UUID, _ label: String, _ done: Int, _ count: Int?) {
-        guard jobID == id else { return }
+        guard jobID == id, yieldedJob != id else { return }
         progressLabel = label
         completed = done
         total = count
@@ -589,6 +645,7 @@ struct PreferencesView: View {
 }
 
 struct LibraryView: View {
+    @EnvironmentObject private var model: AppModel
     let account: Account
     let folder: URL
     let title: String
@@ -609,8 +666,8 @@ struct LibraryView: View {
     @State private var newName = ""
     @State private var downloading: DAVEntry?
     @State private var downloadTask: Task<Void, Never>?
-    @State private var bytesReceived: Int64 = 0
-    @State private var bytesExpected: Int64 = 0
+    @State private var downloadID: UUID?
+    @State private var downloadMeter: NetworkMeter?
 
     private struct ExportedFile: Identifiable {
         var id: URL { url }
@@ -680,11 +737,16 @@ struct LibraryView: View {
         GlassPopup(symbol: "doc.fill", title: "Đang tải tệp") {
             Text(item.name).font(.subheadline).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            if bytesExpected > 0 {
-                ProgressView(value: min(Double(bytesReceived), Double(bytesExpected)), total: Double(bytesExpected))
-                Text(StorageTools.display(bytesReceived) + " / " + StorageTools.display(bytesExpected))
-                    .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
-            } else { ProgressView() }
+            if let meter = downloadMeter {
+                if meter.total > 0 {
+                    HStack {
+                        ProgressView(value: meter.fraction)
+                        Text(meter.fraction, format: .percent.precision(.fractionLength(0)))
+                    }.monospacedDigit()
+                } else { ProgressView() }
+                Text(meter.detail).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                if let eta = meter.remaining { Text(eta).font(.footnote).foregroundStyle(.secondary) }
+            }
             Button("Hủy tải", role: .cancel) { cancelDownload() }
                 .buttonStyle(.bordered)
         }
@@ -795,22 +857,32 @@ struct LibraryView: View {
 
     private func open(_ item: DAVEntry, externally: Bool) {
         guard !busy, downloading == nil else { return }
-        bytesReceived = 0
-        bytesExpected = item.size ?? 0
+        let id = UUID()
+        downloadID = id
         downloading = item
+        downloadMeter = NetworkMeter(total: item.size ?? 0)
         let progress = TransferProgress { done, total in
             Task { @MainActor in
-                guard downloading?.id == item.id else { return }
-                bytesReceived = done
-                if total > 0 { bytesExpected = total }
+                guard downloadID == id else { return }
+                downloadMeter?.bytes = done
+                if total > 0 { downloadMeter?.total = total }
             }
         }
         downloadTask = Task {
-            defer { if !Task.isCancelled { downloading = nil; downloadTask = nil } }
+            defer {
+                model.finishPreview(id)
+                if downloadID == id {
+                    downloadID = nil
+                    downloading = nil
+                    downloadTask = nil
+                    downloadMeter = nil
+                }
+            }
             do {
-                let url = try await StorageTools.cachedFile(DAV(account), item, progress: progress)
+                let url = try await StorageTools.cachedFile(DAV(account), item, progress: progress) {
+                    await model.prioritizePreview(id)
+                }
                 try Task.checkCancellation()
-                downloading = nil
                 if externally { exporting = ExportedFile(url: url) } else { preview = url }
                 message = ""
             } catch {
@@ -822,7 +894,9 @@ struct LibraryView: View {
     private func cancelDownload() {
         downloadTask?.cancel()
         downloadTask = nil
+        downloadID = nil
         downloading = nil
+        downloadMeter = nil
     }
 
     private func promptRename(_ item: DAVEntry) { newName = item.name; renaming = item }

@@ -26,6 +26,10 @@ jobs:
         run: |
           xcrun swiftc ios/DAV.swift ci/DAVListingChecks.swift -o "$RUNNER_TEMP/tranferit-dav-checks"
           "$RUNNER_TEMP/tranferit-dav-checks"
+      - name: Check sync recovery and streamed download progress
+        run: |
+          xcrun swiftc ios/DAV.swift ios/FolderSync.swift ci/SyncChecks.swift -o "$RUNNER_TEMP/tranferit-sync-checks"
+          python3 ci/check_sync.py "$RUNNER_TEMP/tranferit-sync-checks"
       - name: Build device app and package unsigned IPA
         run: ci/build-unsigned-ipa.sh
       - uses: actions/upload-artifact@v5

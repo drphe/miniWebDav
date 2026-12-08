@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 enum SyncDirection: String, CaseIterable, Codable, Identifiable {
@@ -46,10 +47,11 @@ struct SyncSettings: Codable, Equatable {
 struct SyncResult {
     var uploaded = 0
     var downloaded = 0
+    var skipped = 0
     var conflicts: [String] = []
 
     var summary: String {
-        var message = "Đã gửi \(uploaded), đã nhận \(downloaded) tệp."
+        var message = "Đã gửi \(uploaded), đã nhận \(downloaded), bỏ qua \(skipped) tệp đã đồng bộ."
         if !conflicts.isEmpty {
             message += " Giữ nguyên \(conflicts.count) mục xung đột: " + conflicts.prefix(3).joined(separator: ", ") + "."
         }
@@ -58,9 +60,81 @@ struct SyncResult {
 }
 
 enum FolderSync {
-    private struct Version: Codable {
+    private struct FileStamp: Codable, Equatable {
+        let device: Int32
+        let inode: UInt64
+        let size: Int64
+        let modified: Int
+        let modifiedNanos: Int
+        let changed: Int
+        let changedNanos: Int
+
+        static func read(_ url: URL) throws -> Self {
+            var info = stat()
+            let status = url.withUnsafeFileSystemRepresentation { path in path.map { lstat($0, &info) } ?? -1 }
+            guard status == 0, (UInt32(info.st_mode) & UInt32(S_IFMT)) == UInt32(S_IFREG) else {
+                throw failure("Không đọc được tệp đồng bộ: " + url.lastPathComponent)
+            }
+            return Self(device: info.st_dev, inode: info.st_ino, size: info.st_size,
+                        modified: info.st_mtimespec.tv_sec, modifiedNanos: info.st_mtimespec.tv_nsec,
+                        changed: info.st_ctimespec.tv_sec, changedNanos: info.st_ctimespec.tv_nsec)
+        }
+    }
+
+    private struct Version: Codable, Equatable {
         let digest: String
         let etag: String
+        var local: FileStamp?
+    }
+
+    // Keep the previous snapshot format and journal each successful comparison or transfer.
+    private final class Ledger {
+        private struct Record: Codable {
+            let path: String
+            let version: Version?
+        }
+
+        private(set) var versions: [String: Version]
+        private let snapshot: URL
+        private let journal: FileHandle
+
+        init(_ snapshot: URL) throws {
+            self.snapshot = snapshot
+            let path = snapshot.appendingPathExtension("journal")
+            let files = FileManager.default
+            if !files.fileExists(atPath: path.path),
+               !files.createFile(atPath: path.path, contents: nil) {
+                throw failure("Không tạo được nhật ký đồng bộ.")
+            }
+            versions = (try? Data(contentsOf: snapshot)).flatMap {
+                try? JSONDecoder().decode([String: Version].self, from: $0)
+            } ?? [:]
+            let data = try Data(contentsOf: path)
+            let complete = data.lastIndex(of: 10).map { $0 + 1 } ?? 0
+            for line in data.prefix(complete).split(separator: 10) {
+                let record = try JSONDecoder().decode(Record.self, from: Data(line))
+                versions[record.path] = record.version
+            }
+            journal = try FileHandle(forWritingTo: path)
+            try journal.truncate(atOffset: UInt64(complete))
+            try journal.seek(toOffset: UInt64(complete))
+        }
+
+        deinit { try? journal.close() }
+
+        func record(_ path: String, _ version: Version?) throws {
+            guard versions[path] != version else { return }
+            var line = try JSONEncoder().encode(Record(path: path, version: version))
+            line.append(10)
+            try journal.write(contentsOf: line)
+            try journal.synchronize()
+            versions[path] = version
+        }
+
+        func compact() throws {
+            try JSONEncoder().encode(versions).write(to: snapshot, options: .atomic)
+            try journal.truncate(atOffset: 0)
+        }
     }
 
     private struct LocalEntry {
@@ -126,10 +200,14 @@ enum FolderSync {
             .appendingPathComponent(dav.account.id, isDirectory: true)
         try files.createDirectory(at: support, withIntermediateDirectories: true)
         let manifest = support.appendingPathComponent(name + "-inbox-v2.json")
-        let previous = (try? Data(contentsOf: manifest)).flatMap {
-            try? JSONDecoder().decode([String: Version].self, from: $0)
-        } ?? [:]
-        var next = previous
+        return try await reconcile(dav, direction: settings.direction, localRoot: localRoot,
+                                   remoteRoot: remoteRoot, manifest: manifest, progress: progress)
+    }
+
+    static func reconcile(_ dav: DAV, direction: SyncDirection, localRoot: URL, remoteRoot: URL,
+                          manifest: URL, progress: Progress) async throws -> SyncResult {
+        let files = FileManager.default
+        let ledger = try Ledger(manifest)
         let local = try scanLocal(localRoot)
         let remote = try await scanRemote(dav, remoteRoot)
         let paths = Set(local.keys).union(remote.keys).sorted()
@@ -143,9 +221,10 @@ enum FolderSync {
         await progress("Document", done, total)
         for path in paths {
             try Task.checkCancellation()
+            let baseline = ledger.versions[path]
             if local[path]?.directory != true && remote[path]?.directory != true {
                 done += 1
-                await progress(path, done - 1, total)
+                if done.isMultiple(of: 32) { await progress("Đang đối chiếu", done - 1, total) }
             }
             if blocked.contains(path) { continue }
             let components = path.split(separator: "/")
@@ -162,72 +241,105 @@ enum FolderSync {
             if phone?.directory == true || pc?.directory == true {
                 if phone == nil || pc == nil {
                     // A removed folder stays absent on that device, and its survivor stays intact.
-                    if previous[path]?.etag == "" {
+                    if baseline?.etag == "" {
                         blocked.insert(path)
                         continue
                     }
-                    if phone != nil && settings.direction.sends {
+                    if phone != nil && direction.sends {
                         try await dav.makeFolder(remoteRoot.appendingPathComponent(path, isDirectory: true))
-                    } else if pc != nil && settings.direction.receives {
+                    } else if pc != nil && direction.receives {
                         try localDirectory(localRoot.appendingPathComponent(path, isDirectory: true))
                     } else {
                         blocked.insert(path)
                         continue
                     }
                 }
-                next[path] = Version(digest: "", etag: "")
+                try ledger.record(path, Version(digest: "", etag: ""))
                 continue
             }
-            if previous[path] != nil && (phone == nil || pc == nil) { continue }
+            if baseline != nil && (phone == nil || pc == nil) { continue }
+            let localStamp = try phone.map { try FileStamp.read($0.url) }
+            let remoteTag = pc?.etag.flatMap(strongETag)
+            if let baseline, let localStamp, let remoteTag,
+               baseline.local == localStamp && baseline.etag == remoteTag {
+                result.skipped += 1
+                continue
+            }
+
             let phoneURL = localRoot.appendingPathComponent(path)
             let pcURL = remoteRoot.appendingPathComponent(path)
-            let digest = try phone.map { try hash($0.url) }
+            let digest = try localStamp.map { stamp in
+                if let baseline, baseline.local == stamp { return baseline.digest }
+                let digest = try hash(phoneURL)
+                guard try FileStamp.read(phoneURL) == stamp else {
+                    throw failure("Tệp iPhone vừa thay đổi: " + phoneURL.lastPathComponent)
+                }
+                return digest
+            }
 
             switch (digest, pc) {
-            case let (digest?, nil) where settings.direction.sends:
-                if let version = try await send(dav, from: phoneURL, to: pcURL, matching: digest, etag: nil) {
-                    next[path] = version
+            case let (digest?, nil) where direction.sends:
+                await progress("Đang gửi " + path, done - 1, total)
+                if let version = try await send(dav, from: phoneURL, to: pcURL, matching: digest, etag: nil, localStamp: localStamp) {
+                    try ledger.record(path, version)
                 }
                 result.uploaded += 1
 
-            case let (nil, pc?) where settings.direction.receives:
+            case let (nil, pc?) where direction.receives:
+                await progress("Đang nhận " + path, done - 1, total)
                 if let version = try await receive(dav, from: pc, to: phoneURL, replacing: nil) {
-                    next[path] = version
+                    try ledger.record(path, version)
                 }
                 result.downloaded += 1
 
             case let (digest?, pc?):
-                if let baseline = previous[path], let etag = pc.etag, !etag.hasPrefix("W/") {
-                    if baseline.digest == digest && baseline.etag == etag { continue }
-                    if baseline.etag == etag, settings.direction.sends {
-                        if let version = try await send(dav, from: phoneURL, to: pcURL, matching: digest, etag: etag) {
-                            next[path] = version
+                if let baseline, let tag = remoteTag {
+                    if baseline.digest == digest && baseline.etag == tag {
+                        try ledger.record(path, Version(digest: digest, etag: tag, local: localStamp))
+                        result.skipped += 1
+                        continue
+                    }
+                    if baseline.etag == tag, direction.sends {
+                        await progress("Đang gửi " + path, done - 1, total)
+                        if let version = try await send(dav, from: phoneURL, to: pcURL, matching: digest, etag: tag, localStamp: localStamp) {
+                            try ledger.record(path, version)
                         }
                         result.uploaded += 1
                         continue
                     }
-                    if baseline.digest == digest, settings.direction.receives {
+                    if baseline.digest == digest, direction.receives {
+                        await progress("Đang nhận " + path, done - 1, total)
                         if let version = try await receive(dav, from: pc, to: phoneURL, replacing: digest) {
-                            next[path] = version
+                            try ledger.record(path, version)
                         }
                         result.downloaded += 1
                         continue
                     }
                 }
-                // First pairing and concurrent edits retain both originals. Equal contents establish a baseline.
-                let copy = try await dav.download(pc.url, etag: pc.etag.flatMap(strongETag))
+
+                // Compare equal-sized pairs once when there is no verified baseline.
+                if let localStamp, let remoteSize = pc.size, localStamp.size != remoteSize {
+                    result.conflicts.append(path)
+                    continue
+                }
+                await progress("Đang xác minh " + path, done - 1, total)
+                let copy = try await dav.download(pc.url, etag: remoteTag)
                 defer { try? files.removeItem(at: copy) }
                 if try hash(copy) == digest {
-                    if let etag = pc.etag.flatMap(strongETag) { next[path] = Version(digest: digest, etag: etag) }
+                    if let tag = remoteTag {
+                        try ledger.record(path, Version(digest: digest, etag: tag, local: localStamp))
+                    }
+                    result.skipped += 1
                 } else {
                     result.conflicts.append(path)
                 }
-
             default: break
             }
         }
-        next = next.filter { local[$0.key] != nil || remote[$0.key] != nil }
-        try JSONEncoder().encode(next).write(to: manifest, options: .atomic)
+        for path in Array(ledger.versions.keys) where local[path] == nil && remote[path] == nil {
+            try ledger.record(path, nil)
+        }
+        try ledger.compact()
         await progress("Document", total, total)
         return result
     }
@@ -299,14 +411,14 @@ enum FolderSync {
     }
 
     private static func send(_ dav: DAV, from local: URL, to remote: URL, matching digest: String,
-                             etag: String?) async throws -> Version? {
+                             etag: String?, localStamp: FileStamp?) async throws -> Version? {
         let files = FileManager.default
         let snapshot = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try files.copyItem(at: local, to: snapshot)
         defer { try? files.removeItem(at: snapshot) }
         guard try hash(snapshot) == digest else { throw failure("Tệp iPhone vừa thay đổi: " + local.lastPathComponent) }
         let savedTag = try await dav.upload(snapshot, to: remote, etag: etag).flatMap(strongETag)
-        return savedTag.map { Version(digest: digest, etag: $0) }
+        return savedTag.map { Version(digest: digest, etag: $0, local: localStamp) }
     }
 
     private static func receive(_ dav: DAV, from remote: DAVEntry, to local: URL,
@@ -323,6 +435,7 @@ enum FolderSync {
         } else {
             try files.moveItem(at: temp, to: local)
         }
-        return tag.map { Version(digest: digest, etag: $0) }
+        let stamp = try FileStamp.read(local)
+        return tag.map { Version(digest: digest, etag: $0, local: stamp) }
     }
 }
