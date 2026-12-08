@@ -68,7 +68,7 @@ final class PhoneReceiver: ObservableObject {
                 Task { @MainActor in
                     guard let self, self.listener === server else { return }
                     if case .ready = state {
-                        self.status = "Đang chờ thiết bị trong Wi-Fi (cổng \(server.port?.rawValue ?? 0))."
+                        self.status = String(format: tr("Đang chờ thiết bị trong Wi-Fi (cổng %d)."), Int(server.port?.rawValue ?? 0))
                     } else if case .failed(let error) = state {
                         self.stop()
                         self.status = error.localizedDescription
@@ -81,7 +81,7 @@ final class PhoneReceiver: ObservableObject {
             listener = server
             received = 0
             active = true
-            status = "Đang bật nhận tệp…"
+            status = tr("Đang bật nhận tệp…")
             server.start(queue: queue)
         } catch { status = error.localizedDescription }
     }
@@ -95,7 +95,7 @@ final class PhoneReceiver: ObservableObject {
         progress = nil
         for connection in connections.values { connection.cancel() }
         connections.removeAll()
-        status = "Đã tắt nhận tệp."
+        status = tr("Đã tắt nhận tệp.")
     }
 
     func decide(_ allow: Bool) {
@@ -129,7 +129,7 @@ final class PhoneReceiver: ObservableObject {
         let id = UUID().uuidString
         let tokens = offer.files.mapValues { _ in UUID().uuidString }
         ticket = Ticket(source: source, key: id, files: offer.files, tokens: tokens, expiry: Date().addingTimeInterval(600))
-        status = "Đang chờ tải \(tokens.count) tệp…"
+        status = String(format: tr("Đang chờ tải %d tệp…"), tokens.count)
         return Accepted(sessionId: id, files: tokens)
     }
 
@@ -139,7 +139,7 @@ final class PhoneReceiver: ObservableObject {
             return nil
         }
         ticket?.uploading = file
-        status = "Đang nhận " + offered.fileName
+        status = tr("Đang nhận ") + offered.fileName
         progress = NetworkMeter(total: offered.size)
         return offered
     }
@@ -153,11 +153,11 @@ final class PhoneReceiver: ObservableObject {
         guard ticket?.key == session, ticket?.uploading == file else { return }
         ticket?.uploading = nil
         progress = nil
-        guard saved else { status = "Tệp nhận bị gián đoạn."; return }
+        guard saved else { status = tr("Tệp nhận bị gián đoạn."); return }
         ticket?.tokens.removeValue(forKey: file)
         ticket?.expiry = Date().addingTimeInterval(600)
         received += 1
-        status = "Đã nhận \(received) tệp vào Download."
+        status = String(format: tr("Đã nhận %d tệp vào Download."), received)
         if ticket?.tokens.isEmpty == true { ticket = nil }
     }
 
@@ -245,25 +245,25 @@ private final class PhoneHTTP {
     private func head() async throws -> IncomingRequest {
         let delimiter = Data([13, 10, 13, 10])
         while buffer.range(of: delimiter) == nil {
-            guard buffer.count < 16_384 else { throw failure("Header quá lớn.") }
+            guard buffer.count < 16_384 else { throw failure(tr("Header quá lớn.")) }
             buffer.append(try await packet())
         }
         guard let boundary = buffer.range(of: delimiter), boundary.lowerBound - buffer.startIndex <= 16_384,
-              let text = String(data: buffer[..<boundary.lowerBound], encoding: .utf8) else { throw failure("Header lỗi.") }
+              let text = String(data: buffer[..<boundary.lowerBound], encoding: .utf8) else { throw failure(tr("Header lỗi.")) }
         buffer.removeSubrange(buffer.startIndex..<boundary.upperBound)
         let lines = text.components(separatedBy: "\r\n")
         let first = lines.first?.split(separator: " ") ?? []
         guard first.count == 3, first[1].hasPrefix("/api/localsend/v2/"),
-              let url = URLComponents(string: String(first[1])) else { throw failure("Request lỗi.") }
+              let url = URLComponents(string: String(first[1])) else { throw failure(tr("Request lỗi.")) }
         var length: Int64?
         for line in lines.dropFirst() {
             let fields = line.split(separator: ":", maxSplits: 1)
-            guard fields.count == 2 else { throw failure("Header lỗi.") }
+            guard fields.count == 2 else { throw failure(tr("Header lỗi.")) }
             let name = fields[0].lowercased()
-            if name == "transfer-encoding" { throw failure("Request lỗi.") }
+            if name == "transfer-encoding" { throw failure(tr("Request lỗi.")) }
             if name == "content-length" {
                 guard length == nil, let value = Int64(fields[1].trimmingCharacters(in: .whitespaces)),
-                      (0...2 * 1024 * 1024 * 1024).contains(value) else { throw failure("Kích thước tệp lỗi.") }
+                      (0...2 * 1024 * 1024 * 1024).contains(value) else { throw failure(tr("Kích thước tệp lỗi.")) }
                 length = value
             }
         }
@@ -294,7 +294,7 @@ private final class PhoneHTTP {
         let directory = await PhoneReceiver.downloads
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
         let temporary = directory.appendingPathComponent("." + UUID().uuidString)
-        guard files.createFile(atPath: temporary.path, contents: nil) else { throw failure("Không ghi được tệp.") }
+        guard files.createFile(atPath: temporary.path, contents: nil) else { throw failure(tr("Không ghi được tệp.")) }
         defer { try? files.removeItem(at: temporary) }
         let output = try FileHandle(forWritingTo: temporary)
         defer { try? output.close() }
@@ -320,7 +320,7 @@ private final class PhoneHTTP {
             do { try files.moveItem(at: temporary, to: target); return }
             catch { if !files.fileExists(atPath: target.path) { throw error } }
         }
-        throw failure("Không tìm được tên tệp trống.")
+        throw failure(tr("Không tìm được tên tệp trống."))
     }
 
     private func reply(_ code: Int, _ data: Data = Data()) async throws {

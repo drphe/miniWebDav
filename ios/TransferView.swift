@@ -12,18 +12,18 @@ private struct TransferLink {
               let scheme = parts.scheme, ["https", "http"].contains(scheme),
               parts.host != nil, parts.user == nil, parts.password == nil,
               parts.fragment == nil, parts.query == nil, let scanned = parts.url else {
-            throw failure("Mã QR không phải liên kết nhận của TranferIt.")
+            throw failure(tr("Mã QR không phải liên kết nhận của TranferIt."))
         }
         let path = scanned.path.split(separator: "/")
         guard path.count == 2, path.first == ".transfer", path[1].utf8.count == 32,
               path[1].utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) ||
                   (97...122).contains($0) || $0 == 45 || $0 == 95 }) else {
-            throw failure("Hãy quét mã QR ở chế độ Nhận của TranferIt trên PC.")
+            throw failure(tr("Hãy quét mã QR ở chế độ Nhận của TranferIt trên PC."))
         }
         parts.path = "/.transfer/" + path[1] + "/"
-        guard let endpoint = parts.url else { throw failure("Mã QR không hợp lệ.") }
+        guard let endpoint = parts.url else { throw failure(tr("Mã QR không hợp lệ.")) }
         parts.path = "/"
-        guard let root = parts.url else { throw failure("Địa chỉ PC không hợp lệ.") }
+        guard let root = parts.url else { throw failure(tr("Địa chỉ PC không hợp lệ.")) }
         self.endpoint = endpoint
         host = root
     }
@@ -43,21 +43,21 @@ private struct TransferLink {
         let (data, response) = try await session.data(for: URLRequest(url: endpoint.appendingPathComponent("state"), timeoutInterval: 15))
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
               let status = try? JSONDecoder().decode(Status.self, from: data), status.upload, status.destination else {
-            throw failure("Mã đã hết hạn hoặc PC chưa mở Nhận và chọn thư mục lưu.")
+            throw failure(tr("Mã đã hết hạn hoặc PC chưa mở Nhận và chọn thư mục lưu."))
         }
         var kind = URLRequest(url: endpoint.appendingPathComponent("kind"), timeoutInterval: 15)
         kind.httpMethod = "PUT"
         kind.httpBody = Data("file".utf8)
         let (_, updated) = try await session.data(for: kind)
         guard let kindResponse = updated as? HTTPURLResponse, (200..<300).contains(kindResponse.statusCode) else {
-            throw failure("PC chưa sẵn sàng nhận tệp.")
+            throw failure(tr("PC chưa sẵn sàng nhận tệp."))
         }
         for (index, file) in files.enumerated() {
             try Task.checkCancellation()
             let accessed = file.startAccessingSecurityScopedResource()
             defer { if accessed { file.stopAccessingSecurityScopedResource() } }
             let metadata = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-            guard metadata.isRegularFile == true, let size = metadata.fileSize else { throw failure("Chỉ có thể gửi tệp.") }
+            guard metadata.isRegularFile == true, let size = metadata.fileSize else { throw failure(tr("Chỉ có thể gửi tệp.")) }
             var request = URLRequest(url: endpoint)
             request.httpMethod = "PUT"
             request.setValue(String(size), forHTTPHeaderField: "Content-Length")
@@ -79,6 +79,10 @@ private struct TransferLink {
     }
 }
 
+func transferCertificateKey(_ host: URL) -> String {
+    "qrCA." + (host.host?.lowercased() ?? "") + ":" + String(host.port ?? 443)
+}
+
 struct NetworkMeter {
     var bytes: Int64 = 0
     var total: Int64
@@ -97,9 +101,9 @@ struct NetworkMeter {
     var remaining: String? {
         guard total > bytes, let rate else { return nil }
         let seconds = Int(min(Double(Int.max / 2), ceil(Double(total - bytes) / rate)))
-        if seconds >= 3600 { return "Còn khoảng \(seconds / 3600) giờ \(seconds % 3600 / 60) phút" }
-        if seconds >= 60 { return "Còn khoảng \(seconds / 60) phút \(seconds % 60) giây" }
-        return "Còn khoảng \(seconds) giây"
+        if seconds >= 3600 { return String(format: tr("Còn khoảng %d giờ %d phút"), seconds / 3600, seconds % 3600 / 60) }
+        if seconds >= 60 { return String(format: tr("Còn khoảng %d phút %d giây"), seconds / 60, seconds % 60) }
+        return String(format: tr("Còn khoảng %d giây"), seconds)
     }
 
     private var rate: Double? {
@@ -134,7 +138,7 @@ struct TransferView: View {
             VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 14) {
                     Button { Task { await scan() } } label: {
-                        transferCard("Gửi", detail: "Quét QR trên PC", symbol: "arrow.up.right", color: .teal)
+                        transferCard(tr("Gửi"), detail: tr("Quét QR trên PC"), symbol: "arrow.up.right", color: .teal)
                     }.buttonStyle(.plain).disabled(sending != nil)
                     Button {
                         if receiver.active { receiver.stop() } else { receiver.start() }
@@ -190,8 +194,8 @@ struct TransferView: View {
             }
         }
         .alert(item: $receiver.prompt) { offer in
-            Alert(title: Text("Nhận tệp từ " + offer.sender),
-                  message: Text("\(offer.names.count) tệp · " + offer.names.prefix(4).joined(separator: ", ")),
+            Alert(title: Text(tr("Nhận tệp từ ") + offer.sender),
+                  message: Text(String(format: tr("%lld tệp · "), offer.names.count) + offer.names.prefix(4).joined(separator: ", ")),
                   primaryButton: .default(Text("Nhận")) { receiver.decide(true) },
                   secondaryButton: .cancel(Text("Từ chối")) { receiver.decide(false) })
         }
@@ -259,9 +263,9 @@ struct TransferView: View {
                     Text("Đối chiếu mã với tab Kết nối trên PC, rồi xác nhận cài cho địa chỉ này.").font(.footnote)
                 }
                 Button("Mã khớp · Cài chứng chỉ") {
-                    UserDefaults.standard.set(candidate.data, forKey: trustKey(for: candidate.host))
+                    UserDefaults.standard.set(candidate.data, forKey: transferCertificateKey(candidate.host))
                     needsCertificate = false
-                    message = "Đã lưu chứng chỉ cho PC này. Bấm Gửi để thử lại."
+                    message = tr("Đã lưu chứng chỉ cho PC này. Bấm Gửi để thử lại.")
                     panel = nil
                 }.buttonStyle(.borderedProminent)
             }
@@ -298,7 +302,7 @@ struct TransferView: View {
 
     private func scan() async {
         guard await AVCaptureDevice.requestAccess(for: .video) else {
-            message = "Cho phép TranferIt dùng Camera trong Cài đặt iPhone để quét mã QR."
+            message = tr("Cho phép TranferIt dùng Camera trong Cài đặt iPhone để quét mã QR.")
             return
         }
         link = nil
@@ -309,14 +313,10 @@ struct TransferView: View {
         panel = .scanner
     }
 
-    private func trustKey(for host: URL) -> String {
-        "qrCA." + (host.host?.lowercased() ?? "") + ":" + String(host.port ?? 443)
-    }
-
     private func fetchCertificate(_ host: URL) async {
         let port = Int(setupPort)
         if !setupPort.isEmpty, port.map({ !(1...65535).contains($0) }) ?? true {
-            message = "Cổng cài chứng chỉ phải từ 1 đến 65535."
+            message = tr("Cổng cài chứng chỉ phải từ 1 đến 65535.")
             return
         }
         loadingCertificate = true
@@ -332,7 +332,7 @@ struct TransferView: View {
         outbound = nil
         sent = 0
         message = ""
-        let pinned = UserDefaults.standard.data(forKey: trustKey(for: link.host))
+        let pinned = UserDefaults.standard.data(forKey: transferCertificateKey(link.host))
         let anchors = pinned.map { [$0] } ?? Array(Set(accounts.compactMap(\.certificate)))
         sending = Task {
             defer { sending = nil; outbound = nil }
@@ -348,7 +348,7 @@ struct TransferView: View {
                     }
                 }
                 chosen = []
-                message = "Đã gửi \(files.count) tệp."
+                message = String(format: tr("Đã gửi %d tệp."), files.count)
             } catch {
                 let code = (error as? URLError)?.code
                 let trustErrors: Set<URLError.Code> = [.serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
@@ -356,7 +356,7 @@ struct TransferView: View {
                                                        .secureConnectionFailed, .cancelled]
                 needsCertificate = !Task.isCancelled && link.host.scheme == "https" && code.map { trustErrors.contains($0) } == true
                 if needsCertificate {
-                    message = "Chưa xác minh được chứng chỉ của địa chỉ PC trong QR. Bấm Cài chứng chỉ cho PC này rồi thử lại."
+                    message = tr("Chưa xác minh được chứng chỉ của địa chỉ PC trong QR. Bấm Cài chứng chỉ cho PC này rồi thử lại.")
                 } else {
                     message = Task.isCancelled ? "Đã hủy gửi." : connectionMessage(error)
                 }
@@ -398,7 +398,7 @@ private struct TransferDocumentPicker: UIViewControllerRepresentable {
     }
 }
 
-private struct QRScanner: UIViewControllerRepresentable {
+struct QRScanner: UIViewControllerRepresentable {
     let scanned: (String) -> Void
     let onError: (String) -> Void
 
@@ -409,7 +409,7 @@ private struct QRScanner: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: ScannerController, context: Context) {}
 }
 
-private final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     private let capture = AVCaptureSession()
     private let queue = DispatchQueue(label: "app.tranferit.qr", qos: .userInitiated)
     private let scanned: (String) -> Void
@@ -430,13 +430,13 @@ private final class ScannerController: UIViewController, AVCaptureMetadataOutput
         view.backgroundColor = .black
         guard let camera = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: camera),
               capture.canAddInput(input) else {
-            DispatchQueue.main.async { self.onError("Camera không khả dụng.") }
+            DispatchQueue.main.async { self.onError(tr("Camera không khả dụng.")) }
             return
         }
         capture.addInput(input)
         let output = AVCaptureMetadataOutput()
         guard capture.canAddOutput(output) else {
-            DispatchQueue.main.async { self.onError("Không thể đọc mã QR.") }
+            DispatchQueue.main.async { self.onError(tr("Không thể đọc mã QR.")) }
             return
         }
         capture.addOutput(output)

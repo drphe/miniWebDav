@@ -42,13 +42,22 @@ struct SyncChecks {
             throw failure("A local edit was not sent.")
         }
 
-        let progress = ProgressRecorder()
-        let downloaded = try await dav.download(root.appendingPathComponent("preview"), progress: TransferProgress { done, total in
-            progress.append(done, total)
-        })
-        defer { try? FileManager.default.removeItem(at: downloaded) }
-        guard try Data(contentsOf: downloaded).count == 524_288, progress.sawIntermediate else {
-            throw failure("No intermediate progress for a streamed preview.")
+        let previews: [(String, Int64)] = [("preview", 524_288), ("preview-chunked", -1)]
+        for (path, expected) in previews {
+            let progress = ProgressRecorder()
+            let downloaded = try await dav.download(root.appendingPathComponent(path), progress: TransferProgress { done, total in
+                progress.append(done, total)
+            })
+            defer { try? FileManager.default.removeItem(at: downloaded) }
+            guard try Data(contentsOf: downloaded).count == 524_288, progress.sawIntermediate(expected: expected) else {
+                throw failure("No intermediate progress for " + path)
+            }
+        }
+        do {
+            _ = try await dav.download(root.appendingPathComponent("missing-preview"), progress: TransferProgress { _, _ in })
+            throw failure("Missing preview was accepted.")
+        } catch {
+            guard error.localizedDescription.contains("404") else { throw error }
         }
         print("Sync journal, unchanged file skipping, changed file upload, and preview progress verified.")
     }
@@ -58,5 +67,7 @@ private final class ProgressRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var counts: [(Int64, Int64)] = []
     func append(_ received: Int64, _ total: Int64) { lock.withLock { counts.append((received, total)) } }
-    var sawIntermediate: Bool { lock.withLock { counts.contains { $0.0 > 0 && $0.0 < $0.1 && $0.1 == 524_288 } } }
+    func sawIntermediate(expected: Int64) -> Bool {
+        lock.withLock { counts.contains { $0.0 > 0 && $0.0 < 524_288 && (expected < 0 ? $0.1 <= 0 : $0.1 == expected) } }
+    }
 }

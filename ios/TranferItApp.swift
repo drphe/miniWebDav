@@ -12,6 +12,7 @@ struct TranferItApp: App {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var phase
     @AppStorage("theme") private var theme = "system"
+    @AppStorage("language") private var language = "vi"
 
     var body: some Scene {
         WindowGroup {
@@ -47,6 +48,7 @@ struct TranferItApp: App {
                 }
             }
             .environmentObject(model)
+            .environment(\.locale, Locale(identifier: language))
             .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
             .tint(Color(red: 0.04, green: 0.42, blue: 0.39))
             .onChange(of: phase) {
@@ -114,14 +116,22 @@ final class AppModel: ObservableObject {
         return AutomaticTask(accountID: account.id, settings: settings)
     }
 
-    func connect(_ next: Account) async throws {
+    func connect(_ next: Account, replacing previous: Account? = nil) async throws {
         _ = try await DAV(next).list(next.url)
-        var updated = accounts.filter { $0.id != next.id }
-        updated.append(next)
+        if let previous, previous.id != next.id, accounts.contains(where: { $0.id == next.id }) {
+            throw failure(tr("Máy chủ và tên đăng nhập này đã có trong danh sách."))
+        }
+        let shouldActivate = previous == nil || previous?.id == account?.id
+        if shouldActivate { await stopSync() }
+        var updated = accounts
+        if let index = updated.firstIndex(where: { $0.id == (previous?.id ?? next.id) }) {
+            updated[index] = next
+        } else {
+            updated.append(next)
+        }
         try AccountStore.save(updated)
         accounts = updated
-        await stopSync()
-        switchTo(next)
+        if shouldActivate { switchTo(next) }
     }
 
     func switchTo(_ next: Account?) {
@@ -171,12 +181,12 @@ final class AppModel: ObservableObject {
         deferredRequest = nil
         yieldedJob = nil
         guard let running = job, let id = jobID else {
-            if hadDeferred { status = "Đã dừng đồng bộ." }
+            if hadDeferred { status = tr("Đã dừng đồng bộ.") }
             return
         }
         running.cancel()
         _ = await running.value
-        if jobID == id { finishSync(id); status = "Đã dừng đồng bộ." }
+        if jobID == id { finishSync(id); status = tr("Đã dừng đồng bộ.") }
     }
 
     func prioritizePreview(_ id: UUID) {
@@ -184,7 +194,7 @@ final class AppModel: ObservableObject {
               let job, let jobID, let currentRequest else { return }
         deferredRequest = currentRequest
         yieldedJob = jobID
-        status = "Tạm dừng đồng bộ để ưu tiên tải tệp."
+        status = tr("Tạm dừng đồng bộ để ưu tiên tải tệp.")
         job.cancel()
     }
 
@@ -228,7 +238,7 @@ final class AppModel: ObservableObject {
         let selected = settings
         syncing = true
         status = ""
-        progressLabel = "Đang chuẩn bị…"
+        progressLabel = tr("Đang chuẩn bị…")
         completed = 0
         total = nil
         let id = UUID()
@@ -253,7 +263,7 @@ final class AppModel: ObservableObject {
         let messages = await withTaskCancellationHandler { await running.value } onCancel: { running.cancel() }
         guard jobID == id else { return }
         if running.isCancelled {
-            if yieldedJob != id { status = "Đã dừng đồng bộ." }
+            if yieldedJob != id { status = tr("Đã dừng đồng bộ.") }
         }
         else if !messages.isEmpty { status = messages.joined(separator: "\n") }
     }
@@ -287,7 +297,7 @@ final class AppModel: ObservableObject {
         defer { authenticating = false }
         let context = LAContext()
         do {
-            if try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Bảo vệ tài khoản và tệp trong TranferIt.") {
+            if try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Bảo vệ tài khoản và tệp trong TranferIt.")) {
                 error = ""
                 completion()
             }
@@ -302,9 +312,9 @@ func connectionMessage(_ error: Error) -> String {
     case NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasUnknownRoot,
          NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateNotYetValid,
          NSURLErrorSecureConnectionFailed:
-        return "Không xác minh được HTTPS. Hãy kiểm tra IP trong tab Kết nối, rồi dùng nút Cài đặt cert để xác minh CA của máy chủ."
+        return tr("Không xác minh được HTTPS. Hãy kiểm tra IP trong tab Kết nối, rồi dùng nút Cài đặt cert để xác minh CA của máy chủ.")
     case NSURLErrorCannotConnectToHost, NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut:
-        return "Không kết nối được máy chủ. Kiểm tra iPhone cùng Wi-Fi, quyền Mạng cục bộ của TranferIt và cổng máy chủ."
+        return tr("Không kết nối được máy chủ. Kiểm tra iPhone cùng Wi-Fi, quyền Mạng cục bộ của TranferIt và cổng máy chủ.")
     default: return error.localizedDescription
     }
 }
@@ -312,9 +322,19 @@ func connectionMessage(_ error: Error) -> String {
 struct LoginView: View {
     @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @State private var address = ""
-    @State private var user = ""
-    @State private var password = ""
+    let editing: Account?
+    @State private var address: String
+    @State private var user: String
+    @State private var password: String
+    @State private var showPassword = false
+
+    init(model: AppModel, editing: Account? = nil) {
+        self.model = model
+        self.editing = editing
+        _address = State(initialValue: editing?.url.absoluteString ?? "")
+        _user = State(initialValue: editing?.user ?? "")
+        _password = State(initialValue: editing?.password ?? "")
+    }
     @State private var certificate: LocalCertificate?
     @State private var candidate: LocalCertificate?
     @State private var setupPort = ""
@@ -329,8 +349,26 @@ struct LoginView: View {
                     .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 TextField("Tên đăng nhập", text: $user)
                     .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("Mật khẩu", text: $password).textContentType(.password)
-                Button { Task { await connect() } } label: { Label("Đăng nhập", systemImage: "arrow.right.circle") }
+                HStack {
+                    Group {
+                        if showPassword {
+                            TextField("Mật khẩu", text: $password)
+                        } else {
+                            SecureField("Mật khẩu", text: $password)
+                        }
+                    }
+                    .textContentType(.password)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button { showPassword.toggle() } label: {
+                        Image(systemName: showPassword ? "eye.slash" : "eye")
+                            .frame(minWidth: 36, minHeight: 36)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(showPassword ? tr("Ẩn mật khẩu") : tr("Hiện mật khẩu"))
+                }
+                Button { Task { await connect() } } label: {
+                    Label(editing == nil ? tr("Đăng nhập") : tr("Lưu"), systemImage: "arrow.right.circle")
+                }
                     .disabled(loading || address.isEmpty || user.isEmpty || password.isEmpty)
             }
             Section("HTTPS nội bộ") {
@@ -345,7 +383,7 @@ struct LoginView: View {
             if !message.isEmpty { Text(message).foregroundStyle(.red) }
         }
         .tranferGlassPage()
-        .navigationTitle("Thêm máy chủ")
+        .navigationTitle(editing == nil ? tr("Thêm máy chủ") : tr("Sửa máy chủ"))
         .sheet(item: $candidate) { pending in
             NavigationStack {
                 Form {
@@ -375,7 +413,7 @@ struct LoginView: View {
         do {
             let port = Int(setupPort)
             if !setupPort.isEmpty, port.map({ !(1...65535).contains($0) }) ?? true {
-                throw failure("Cổng cài chứng chỉ phải từ 1 đến 65535.")
+                throw failure(tr("Cổng cài chứng chỉ phải từ 1 đến 65535."))
             }
             candidate = try await LocalCertificate.download(from: Account.endpoint(address), setupPort: port)
             message = ""
@@ -387,47 +425,68 @@ struct LoginView: View {
         loading = true
         defer { loading = false }
         do {
-            guard !user.contains(":") else { throw failure("Tên đăng nhập không được chứa dấu hai chấm.") }
+            guard !user.contains(":") else { throw failure(tr("Tên đăng nhập không được chứa dấu hai chấm.")) }
             let url = try Account.endpoint(address)
             let saved = model.accounts.first { $0.url == url && $0.user == user }?.certificate
-            let ca = certificate?.host == url ? certificate?.data : saved
-            try await model.connect(Account(url: url, user: user, password: password, certificate: ca))
+            let existing = editing?.url == url ? editing?.certificate : saved
+            let ca = certificate?.host == url ? certificate?.data : existing
+            try await model.connect(Account(url: url, user: user, password: password, certificate: ca), replacing: editing)
             dismiss()
         } catch { message = connectionMessage(error) }
     }
 }
 
 struct SyncView: View {
+    @State private var screenFlow: ScreenFlow?
+    @State private var screenError: String?
     @ObservedObject var model: AppModel
     let account: Account
     @State private var shares: [String] = []
     @State private var message = ""
     @State private var sizes: [SyncArea: String] = [:]
     @State private var progressFrame: CGRect = .null
+    @State private var sawProgress = false
 
     var body: some View {
         ScrollViewReader { reader in
             syncForm
-                .coordinateSpace(name: "sync-scroll")
-                .onPreferenceChange(SyncProgressFrame.self) { progressFrame = $0 }
+                .onPreferenceChange(SyncProgressFrame.self) {
+                    progressFrame = $0
+                    if !$0.isNull { sawProgress = true }
+                }
+                .onChange(of: model.syncing) { if !$0 { sawProgress = false } }
                 .overlay(alignment: .bottomTrailing) {
-                    if model.syncing && (progressFrame.isNull || progressFrame.midY <= 8) {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo("sync-progress", anchor: .top) }
-                        } label: {
-                            floatingProgress
+                    GeometryReader { viewport in
+                        if model.syncing && sawProgress &&
+                            (progressFrame.isNull || progressFrame.maxY <= viewport.frame(in: .global).minY) {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo("sync-progress", anchor: .top) }
+                            } label: {
+                                floatingProgress
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Hiện tiến trình đồng bộ")
+                            .padding(.trailing, 20)
+                            .padding(.bottom, 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Hiện tiến trình đồng bộ")
-                        .padding(.trailing, 20)
-                        .padding(.bottom, 12)
                     }
                 }
         }
         .navigationTitle("Đồng bộ")
         .toolbar {
-            Button { Task { await load() } } label: { Label("Làm mới", systemImage: "arrow.clockwise") }
+            Button {
+                Task {
+                    if await screenCameraPermission() { screenFlow = ScreenFlow() }
+                    else { screenError = tr("Cho phép TranferIt dùng Camera trong Cài đặt iPhone để quét mã QR.") }
+                }
+            } label: { Label("Màn hình phụ", systemImage: "rectangle.connected.to.line.below") }
         }
+        .fullScreenCover(item: $screenFlow) { _ in ScreenFlowView(accounts: model.accounts) }
+        .alert("Màn hình phụ", isPresented: Binding(get: { screenError != nil }, set: { if !$0 { screenError = nil } })) {
+            Button("OK", role: .cancel) { screenError = nil }
+        } message: { Text(screenError ?? "") }
+        .refreshable { await load() }
         .task { await load() }
         .onChange(of: model.settings) { _ in model.updateSettings() }
         .onChange(of: model.settings.share) { _ in sizes = [:] }
@@ -450,7 +509,7 @@ struct SyncView: View {
                         .background {
                             GeometryReader { geometry in
                                 Color.clear.preference(key: SyncProgressFrame.self,
-                                                       value: geometry.frame(in: .named("sync-scroll")))
+                                                       value: geometry.frame(in: .global))
                             }
                         }
                         .id("sync-progress")
@@ -463,7 +522,7 @@ struct SyncView: View {
                 Picker("Thư mục Sync", selection: $model.settings.share) {
                     Text("Chọn thư mục Sync").tag("")
                     if !model.settings.share.isEmpty, !shares.contains(model.settings.share) {
-                        Text(model.settings.share + " (chưa tìm thấy)").tag(model.settings.share)
+                        Text(model.settings.share + tr(" (chưa tìm thấy)")).tag(model.settings.share)
                     }
                     ForEach(shares, id: \.self) { Text($0).tag($0) }
                 }
@@ -485,17 +544,17 @@ struct SyncView: View {
                 Toggle("Tải cả video", isOn: option(\.cameraVideo, false))
                 Toggle("Chỉ dùng Wi-Fi", isOn: option(\.cameraWiFi, true))
                 Toggle("Cho phép tải khi chạy nền", isOn: option(\.cameraBackground, false))
-                Button("Tải ảnh và video ngay") { Task { await requestPhotos(); await model.sync(folders: false, camera: true) } }
+                Button("Đồng bộ ngay") { Task { await requestPhotos(); await model.sync(folders: false, camera: true) } }
                     .disabled(!ready || model.syncing)
             } header: {
                 Text("Camera Upload")
             } footer: {
-                Text("Ảnh và video được lưu vào Camera Upload, cùng cấp với Document. iOS quyết định thời gian chạy nền. Với Wi-Fi only, ảnh chỉ có trên iCloud sẽ chờ được tải về iPhone.")
+                Text("Ảnh và video được lưu vào Camera Upload, cùng cấp với Document. iOS quyết định thời gian chạy nền. TranferIt có thể tải bản gốc từ iCloud khi có kết nối phù hợp.")
             }
             if !model.settings.share.isEmpty {
                 Section("Thư mục trên iPhone") {
                     let folder = FolderSync.localFolder(account, model.settings.share)
-                    Text("Tệp → Trên iPhone → TranferIt → " + folder.pathComponents.dropFirst(FolderSync.documents.pathComponents.count).joined(separator: " → "))
+                    Text(tr("Tệp → Trên iPhone → TranferIt → ") + folder.pathComponents.dropFirst(FolderSync.documents.pathComponents.count).joined(separator: " → "))
                     Text("Đồng bộ giữ lại dữ liệu ở phía còn lại khi một tệp bị xóa. Tệp sửa khác nhau ở hai thiết bị sẽ được báo xung đột.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -532,7 +591,7 @@ struct SyncView: View {
     private func requestPhotos() async {
         let result = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         if result != .authorized && result != .limited {
-            message = "Hãy cho TranferIt quyền truy cập ảnh trong Cài đặt iPhone."
+            message = tr("Hãy cho TranferIt quyền truy cập ảnh trong Cài đặt iPhone.")
         }
     }
 
@@ -545,7 +604,7 @@ struct SyncView: View {
 
     private func countSize() async {
         let selected = model.settings.share
-        message = "Đang tính dung lượng…"
+        message = tr("Đang tính dung lượng…")
         do {
             let client = DAV(account)
             for area in SyncArea.allCases {
@@ -566,8 +625,11 @@ struct PreferencesView: View {
     @ObservedObject var model: AppModel
     let account: Account
     @State private var adding = false
+    @State private var editing: Account?
+    @AppStorage("showHidden") private var showHidden = true
     @State private var switching: Account?
     @AppStorage("theme") private var theme = "system"
+    @AppStorage("language") private var language = "vi"
     @State private var deleting: Account?
     @State private var clearCache = false
     @State private var cacheBytes: Int64 = 0
@@ -592,6 +654,8 @@ struct PreferencesView: View {
                     }
                     .swipeActions(allowsFullSwipe: false) {
                         Button("Xóa", role: .destructive) { deleting = saved }.disabled(model.syncing)
+                        Button { editing = saved } label: { Label("Sửa", systemImage: "pencil") }
+                            .tint(.blue).disabled(model.syncing && saved.id == account.id)
                     }
                 }
                 Button { adding = true } label: { Label("Thêm máy chủ", systemImage: "plus") }
@@ -602,6 +666,11 @@ struct PreferencesView: View {
                     Text("Sáng").tag("light")
                     Text("Tối").tag("dark")
                 }
+                Picker("Ngôn ngữ", selection: $language) {
+                    Text(verbatim: "Tiếng Việt").tag("vi")
+                    Text(verbatim: "English").tag("en")
+                }
+                Toggle("Hiện thư mục ẩn", isOn: $showHidden)
             }
             Section("Bảo mật") {
                 Button {
@@ -616,6 +685,10 @@ struct PreferencesView: View {
                 Button("Xóa bộ nhớ đệm", role: .destructive) { clearCache = true }
                 if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
             }
+            Section("Thông tin") {
+                LabeledContent("Phiên bản", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                LabeledContent("Tác giả", value: "BS. Nguyễn Văn Phê")
+            }
         }
         .tranferGlassPage()
         .navigationTitle("Cài đặt")
@@ -627,12 +700,13 @@ struct PreferencesView: View {
         }
         .task { await refreshCache() }
         .sheet(isPresented: $adding) { NavigationStack { LoginView(model: model) } }
+        .sheet(item: $editing) { saved in NavigationStack { LoginView(model: model, editing: saved) } }
         .confirmationDialog("Xóa máy chủ đã lưu?",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             presenting: deleting) { saved in
             Button("Xóa tài khoản", role: .destructive) { model.remove(saved) }
         } message: { saved in
-            Text(saved.url.absoluteString + ". Các tệp đã đồng bộ trên iPhone vẫn được giữ.")
+            Text(saved.url.absoluteString + tr(". Các tệp đã đồng bộ trên iPhone vẫn được giữ."))
         }
         .confirmationDialog("Xóa các bản xem trước và bản tải tạm?", isPresented: $clearCache) {
             Button("Xóa cache", role: .destructive) {
@@ -656,6 +730,8 @@ struct LibraryView: View {
     @State private var items: [DAVEntry] = []
     @State private var folders: [SharedFolder] = []
     @State private var query = ""
+    @AppStorage("showHidden") private var showHidden = true
+    @State private var actionsFor: DAVEntry?
     @State private var size: Int64?
     @State private var message = ""
     @State private var busy = false
@@ -677,9 +753,11 @@ struct LibraryView: View {
         let url: URL
     }
 
+    private var browsableItems: [DAVEntry] { showHidden ? items : items.filter { !$0.name.hasPrefix(".") } }
+
     private var visibleItems: [DAVEntry] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return term.isEmpty ? items : items.filter { $0.name.localizedStandardContains(term) }
+        return term.isEmpty ? browsableItems : browsableItems.filter { $0.name.localizedStandardContains(term) }
     }
 
     var body: some View {
@@ -689,8 +767,8 @@ struct LibraryView: View {
                 if busy { ProgressView() }
                 ForEach(visibleItems) { item in row(item) }
             } footer: {
-                let directories = items.filter(\.directory).count
-                let summary = "\(items.count - directories) tệp · \(directories) thư mục"
+                let directories = browsableItems.filter(\.directory).count
+                let summary = String(format: tr("%d tệp · %d thư mục"), browsableItems.count - directories, directories)
                 Text(summary + (size.map { " · " + StorageTools.display($0) } ?? " · đang tính dung lượng…"))
             }
         }
@@ -731,6 +809,7 @@ struct LibraryView: View {
         }
         .onDisappear { if downloading != nil { cancelDownload() } }
         .overlay {
+            if let actionsFor { actionsPanel(actionsFor) }
             if let downloading { downloadPanel(downloading) }
             if let renaming { renamePanel(renaming) }
         }
@@ -747,7 +826,11 @@ struct LibraryView: View {
                         Text(meter.fraction, format: .percent.precision(.fractionLength(0)))
                     }.monospacedDigit()
                 } else { ProgressView() }
-                Text(meter.detail).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                if meter.bytes == 0 {
+                    Text("Đang chờ dữ liệu…").font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Text(meter.detail).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                }
                 if let eta = meter.remaining { Text(eta).font(.footnote).foregroundStyle(.secondary) }
             }
             Button("Hủy tải", role: .cancel) { cancelDownload() }
@@ -795,22 +878,11 @@ struct LibraryView: View {
             }
             Spacer(minLength: 6)
             if !item.directory || canChange(item) {
-                Menu {
-                    if !item.directory {
-                        Button { open(item, externally: false) } label: { Label("Xem", systemImage: "eye") }
-                        Button { open(item, externally: true) } label: { Label("Tải xuống / Mở bằng…", systemImage: "arrow.down.to.line") }
-                    }
-                    if canChange(item) {
-                        Button { promptRename(item) } label: { Label("Đổi tên", systemImage: "pencil") }
-                        Button { moving = item } label: { Label("Di chuyển", systemImage: "folder") }
-                        if !item.directory {
-                            Button { replace(item) } label: { Label("Thay bằng tệp đã sửa", systemImage: "square.and.arrow.up") }
-                        }
-                        Button(role: .destructive) { deleting = item } label: { Label("Xóa", systemImage: "trash") }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle").frame(minWidth: 28, minHeight: 32, alignment: .trailing)
-                        .accessibilityLabel("Thao tác với " + item.name)
+                Button { actionsFor = item } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(width: 44, height: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                        .accessibilityLabel(tr("Thao tác với") + " " + item.name)
                 }.buttonStyle(.borderless).disabled(busy)
             }
         }
@@ -829,6 +901,45 @@ struct LibraryView: View {
                 Button { open(item, externally: false) } label: { Label("Xem", systemImage: "eye") }.tint(.teal)
             }
         }
+    }
+
+    private func actionsPanel(_ item: DAVEntry) -> some View {
+        GlassPopup(symbol: item.directory ? "folder" : "doc", title: Text(verbatim: item.name)) {
+            VStack(spacing: 0) {
+                if !item.directory {
+                    actionRow("Xem", icon: "eye") { open(item, externally: false) }
+                    Divider()
+                    actionRow("Tải xuống / Mở bằng…", icon: "arrow.down.to.line") { open(item, externally: true) }
+                }
+                if canChange(item) {
+                    if !item.directory { Divider() }
+                    actionRow("Đổi tên", icon: "pencil") { promptRename(item) }
+                    Divider()
+                    actionRow("Di chuyển", icon: "folder") { moving = item }
+                    Divider()
+                    if !item.directory {
+                        actionRow("Thay bằng tệp đã sửa", icon: "square.and.arrow.up") { replace(item) }
+                        Divider()
+                    }
+                    actionRow("Xóa", icon: "trash", destructive: true) { deleting = item }
+                }
+            }
+            Button("Hủy", role: .cancel) { actionsFor = nil }.buttonStyle(.bordered)
+        }
+        .accessibilityAction(.escape) { actionsFor = nil }
+    }
+
+    private func actionRow(_ title: LocalizedStringKey, icon: String, destructive: Bool = false,
+                           perform: @escaping () -> Void) -> some View {
+        Button(role: destructive ? .destructive : nil) {
+            actionsFor = nil
+            perform()
+        } label: {
+            Label(title, systemImage: icon)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(FileActionStyle(destructive: destructive))
     }
 
     private func canChange(_ item: DAVEntry) -> Bool {
@@ -866,9 +977,10 @@ struct LibraryView: View {
         downloadMeter = NetworkMeter(total: item.size ?? 0)
         let progress = TransferProgress { done, total in
             Task { @MainActor in
-                guard downloadID == id else { return }
-                downloadMeter?.bytes = done
-                if total > 0 { downloadMeter?.total = total }
+                guard downloadID == id, var meter = downloadMeter, done >= meter.bytes else { return }
+                meter.bytes = done
+                if total > 0 { meter.total = total }
+                downloadMeter = meter
             }
         }
         downloadTask = Task {
@@ -908,7 +1020,7 @@ struct LibraryView: View {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, ![".", ".."].contains(name), !name.contains("/"), !name.contains("\\"),
               !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
-            message = "Tên tệp không hợp lệ."
+            message = tr("Tên tệp không hợp lệ.")
             return
         }
         guard name != item.name else { return }
@@ -928,7 +1040,7 @@ struct LibraryView: View {
             let client = DAV(account)
             if let replacing {
                 guard let tag = replacing.etag, tag.hasPrefix("\"") else {
-                    throw failure("Hãy làm mới thư mục để xác minh bản hiện tại trước khi thay tệp.")
+                    throw failure(tr("Hãy làm mới thư mục để xác minh bản hiện tại trước khi thay tệp."))
                 }
                 _ = try await client.upload(file, to: replacing.url, etag: tag)
             } else {
@@ -956,7 +1068,20 @@ struct LibraryView: View {
     }
 }
 
+private struct FileActionStyle: ButtonStyle {
+    let destructive: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(destructive ? Color.red : Color.primary)
+            .padding(.horizontal, 8)
+            .background(configuration.isPressed ? Color.accentColor.opacity(0.16) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
 private struct MoveDestination: View {
+    @AppStorage("showHidden") private var showHidden = true
     let account: Account
     let source: DAVEntry
     let folder: URL
@@ -969,7 +1094,7 @@ private struct MoveDestination: View {
             Button("Di chuyển vào đây") { finish(folder) }
                 .disabled(folder.pathComponents == source.url.deletingLastPathComponent().pathComponents)
             if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
-            ForEach(children) { entry in
+            ForEach(children.filter { showHidden || !$0.name.hasPrefix(".") }) { entry in
                 NavigationLink {
                     MoveDestination(account: account, source: source, folder: entry.url, finish: finish)
                 } label: { Label(entry.name, systemImage: "folder") }
@@ -997,7 +1122,10 @@ private struct FileActivity: UIViewControllerRepresentable {
 
 private struct SyncProgressFrame: PreferenceKey {
     static let defaultValue: CGRect = .null
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if !next.isNull { value = next }
+    }
 }
 
 extension View {
@@ -1062,8 +1190,20 @@ struct GlassSurface: View {
 
 private struct GlassPopup<Content: View>: View {
     let symbol: String
-    let title: String
+    let title: Text
     @ViewBuilder var content: Content
+
+    init(symbol: String, title: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.symbol = symbol
+        self.title = Text(title)
+        self.content = content()
+    }
+
+    init(symbol: String, title: Text, @ViewBuilder content: () -> Content) {
+        self.symbol = symbol
+        self.title = title
+        self.content = content()
+    }
 
     var body: some View {
         ZStack {
@@ -1075,7 +1215,7 @@ private struct GlassPopup<Content: View>: View {
                     .frame(width: 52, height: 52)
                     .background(Color.accentColor.opacity(0.12), in: Circle())
                     .accessibilityHidden(true)
-                Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                title.font(.title3.bold()).lineLimit(2).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
                 content
             }
             .padding(23)

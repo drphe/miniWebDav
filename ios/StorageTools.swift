@@ -55,26 +55,31 @@ enum StorageTools {
 enum CameraUpload {
     struct Report {
         var uploaded = 0
-        var skipped = 0
+        var completed = 0
+        var total = 0
+        var firstFailure: String?
 
         var message: String {
-            skipped == 0 ? "Camera Upload: đã tải \(uploaded) mục." :
-                "Camera Upload: đã tải \(uploaded) mục, \(skipped) mục chưa có sẵn trên thiết bị."
+            let summary = String(format: tr("Camera Upload: đã đồng bộ %d/%d mục, tải mới %d."),
+                                 completed, total, uploaded)
+            guard let firstFailure else { return summary }
+            return summary + " " + String(format: tr("Mục chưa tải sẽ được thử lại. Lỗi: %@"), firstFailure)
         }
     }
 
     static func run(_ account: Account, _ settings: SyncSettings, background: Bool, progress: FolderSync.Progress) async throws -> Report {
-        if settings.cameraWiFi ?? true, !(await onWiFi()) {
-            throw failure("Camera Upload đang đợi Wi-Fi.")
+        let wifiOnly = settings.cameraWiFi ?? true
+        if wifiOnly, !(await onWiFi()) {
+            throw failure(tr("Camera Upload đang đợi Wi-Fi."))
         }
         let authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard authorization == .authorized || authorization == .limited else {
-            throw failure("Hãy cho TranferIt quyền đọc thư viện ảnh để dùng Camera Upload.")
+            throw failure(tr("Hãy cho TranferIt quyền đọc thư viện ảnh để dùng Camera Upload."))
         }
 
-        let dav = DAV(account, wifiOnly: settings.cameraWiFi ?? true)
+        let dav = DAV(account, wifiOnly: wifiOnly)
         guard try await dav.syncShares().contains(settings.share) else {
-            throw failure("Hãy chọn thư mục Sync khả dụng với máy chủ này.")
+            throw failure(tr("Hãy chọn thư mục Sync khả dụng với máy chủ này."))
         }
         let media = dav.account.url.appendingPathComponent(settings.share, isDirectory: true)
         let name = "Camera Upload"
@@ -95,46 +100,65 @@ enum CameraUpload {
         options.predicate = NSPredicate(format: "mediaType IN %@", settings.cameraVideo == true ?
             [PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue] : [PHAssetMediaType.image.rawValue])
         let assets = PHAsset.fetchAssets(with: options)
-        var examined = 0
-        await progress("Camera Upload", 0, assets.count)
-        var report = Report()
-        let budget = background ? 8 : Int.max
+        var pending: [PHAsset] = []
         for index in 0..<assets.count {
             try Task.checkCancellation()
             let asset = assets.object(at: index)
-            examined += 1
-            if examined.isMultiple(of: 25) { await progress("Camera Upload", examined - 1, assets.count) }
-            guard !sent.contains(asset.localIdentifier) else { continue }
-            await progress("Camera Upload", examined - 1, assets.count)
-            let choices = PHAssetResource.assetResources(for: asset)
-            let resource = choices.first {
-                asset.mediaType == .image ? $0.type == .photo : $0.type == .video
-            } ?? choices.first {
-                asset.mediaType == .image ? $0.type == .fullSizePhoto : $0.type == .fullSizeVideo
+            if !sent.contains(asset.localIdentifier) { pending.append(asset) }
+        }
+        var report = Report(completed: assets.count - pending.count, total: assets.count)
+        await progress("Camera Upload", report.completed, report.total)
+        if background {
+            // Rotate the short background batch so unavailable assets cannot starve the rest.
+            let cursor = manifest.appendingPathExtension("background")
+            if let last = try? String(contentsOf: cursor, encoding: .utf8),
+               let index = pending.firstIndex(where: { $0.localIdentifier == last }) {
+                pending = Array(pending.dropFirst(index + 1)) + Array(pending.prefix(index + 1))
             }
-            guard let resource else { report.skipped += 1; continue }
-            let source = URL(fileURLWithPath: resource.originalFilename)
-            let fileName = safeName(source, id: asset.localIdentifier)
-            if !remoteNames.contains(fileName) {
-                let local = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-                defer { try? files.removeItem(at: local) }
-                do {
-                    try await export(resource, to: local, allowCloud: settings.cameraWiFi == false)
-                } catch {
-                    report.skipped += 1
-                    if report.uploaded + report.skipped >= budget { break }
-                    continue
-                }
+            for asset in pending.prefix(8) {
                 try Task.checkCancellation()
-                _ = try await dav.upload(local, to: destination.appendingPathComponent(fileName))
-                remoteNames.insert(fileName)
-                report.uploaded += 1
+                try await process(asset)
+                try asset.localIdentifier.write(to: cursor, atomically: true, encoding: .utf8)
+            }
+        } else {
+            for asset in pending {
+                try Task.checkCancellation()
+                try await process(asset)
+            }
+        }
+
+        func process(_ asset: PHAsset) async throws {
+            if wifiOnly, !(await onWiFi()) { throw failure(tr("Camera Upload đang đợi Wi-Fi.")) }
+            do {
+                let choices = PHAssetResource.assetResources(for: asset)
+                let resource = choices.first {
+                    asset.mediaType == .image ? $0.type == .photo : $0.type == .video
+                } ?? choices.first {
+                    asset.mediaType == .image ? $0.type == .fullSizePhoto : $0.type == .fullSizeVideo
+                }
+                guard let resource else { throw failure(tr("Không đọc được bản gốc từ thư viện ảnh.")) }
+                let source = URL(fileURLWithPath: resource.originalFilename)
+                let fileName = safeName(source, id: asset.localIdentifier)
+                if !remoteNames.contains(fileName) {
+                    let local = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    defer { try? files.removeItem(at: local) }
+                    // PhotoKit needs network access to export iCloud originals, even on Wi-Fi.
+                    try await export(resource, to: local)
+                    try Task.checkCancellation()
+                    _ = try await dav.upload(local, to: destination.appendingPathComponent(fileName), timeout: 120)
+                    remoteNames.insert(fileName)
+                    report.uploaded += 1
+                }
+            } catch {
+                try Task.checkCancellation()
+                if report.firstFailure == nil { report.firstFailure = (error as NSError).localizedDescription }
+                return
             }
             sent.insert(asset.localIdentifier)
             try JSONEncoder().encode(sent).write(to: manifest, options: .atomic)
-            if report.uploaded + report.skipped >= budget { break }
+            report.completed += 1
+            await progress("Camera Upload", report.completed, report.total)
         }
-        await progress("Camera Upload", examined, assets.count)
         return report
     }
 
@@ -147,9 +171,9 @@ enum CameraUpload {
         return "\(String(stem.prefix(60)))-\(suffix)" + (ext.isEmpty ? "" : "." + ext)
     }
 
-    private static func export(_ resource: PHAssetResource, to url: URL, allowCloud: Bool) async throws {
+    private static func export(_ resource: PHAssetResource, to url: URL) async throws {
         let options = PHAssetResourceRequestOptions()
-        options.isNetworkAccessAllowed = allowCloud
+        options.isNetworkAccessAllowed = true
         let export = try PhotoExport(url)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -181,7 +205,7 @@ private final class PhotoExport: @unchecked Sendable {
 
     init(_ url: URL) throws {
         guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
-            throw failure("Không tạo được tệp ảnh tạm.")
+            throw failure(tr("Không tạo được tệp ảnh tạm."))
         }
         file = try FileHandle(forWritingTo: url)
     }

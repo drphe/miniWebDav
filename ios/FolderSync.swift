@@ -8,9 +8,9 @@ enum SyncDirection: String, CaseIterable, Codable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .both: return "Hai chiều"
-        case .upload: return "iPhone → máy tính"
-        case .download: return "Máy tính → iPhone"
+        case .both: return tr("Hai chiều")
+        case .upload: return tr("iPhone → máy tính")
+        case .download: return tr("Máy tính → iPhone")
         }
     }
 
@@ -51,9 +51,9 @@ struct SyncResult {
     var conflicts: [String] = []
 
     var summary: String {
-        var message = "Đã gửi \(uploaded), đã nhận \(downloaded), bỏ qua \(skipped) tệp đã đồng bộ."
+        var message = String(format: tr("Đã gửi %d, đã nhận %d, bỏ qua %d tệp đã đồng bộ."), uploaded, downloaded, skipped)
         if !conflicts.isEmpty {
-            message += " Giữ nguyên \(conflicts.count) mục xung đột: " + conflicts.prefix(3).joined(separator: ", ") + "."
+            message += String(format: tr(" Giữ nguyên %d mục xung đột: "), conflicts.count) + conflicts.prefix(3).joined(separator: ", ") + "."
         }
         return message
     }
@@ -73,7 +73,7 @@ enum FolderSync {
             var info = stat()
             let status = url.withUnsafeFileSystemRepresentation { path in path.map { lstat($0, &info) } ?? -1 }
             guard status == 0, (UInt32(info.st_mode) & UInt32(S_IFMT)) == UInt32(S_IFREG) else {
-                throw failure("Không đọc được tệp đồng bộ: " + url.lastPathComponent)
+                throw failure(tr("Không đọc được tệp đồng bộ: ") + url.lastPathComponent)
             }
             return Self(device: info.st_dev, inode: info.st_ino, size: info.st_size,
                         modified: info.st_mtimespec.tv_sec, modifiedNanos: info.st_mtimespec.tv_nsec,
@@ -104,7 +104,7 @@ enum FolderSync {
             let files = FileManager.default
             if !files.fileExists(atPath: path.path),
                !files.createFile(atPath: path.path, contents: nil) {
-                throw failure("Không tạo được nhật ký đồng bộ.")
+                throw failure(tr("Không tạo được nhật ký đồng bộ."))
             }
             versions = (try? Data(contentsOf: snapshot)).flatMap {
                 try? JSONDecoder().decode([String: Version].self, from: $0)
@@ -148,6 +148,9 @@ enum FolderSync {
 
     static func prepareInbox() throws {
         let files = FileManager.default
+        try files.createDirectory(at: documents, withIntermediateDirectories: true)
+        reveal(documents)
+        defer { reveal(inbox) }
         let legacy = documents.appendingPathComponent("TranferIt", isDirectory: true)
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
         let info = try? legacy.resourceValues(forKeys: keys)
@@ -169,6 +172,13 @@ enum FolderSync {
         try localDirectory(inbox)
     }
 
+    private static func reveal(_ directory: URL) {
+        var directory = directory
+        var values = URLResourceValues()
+        values.isHidden = false
+        try? directory.setResourceValues(values)
+    }
+
     static func localFolder(_ account: Account, _ share: String) -> URL {
         let key = account.id + "/" + share
         let owner = UserDefaults.standard.string(forKey: inboxOwner)
@@ -182,9 +192,9 @@ enum FolderSync {
 
     static func start(_ dav: DAV, _ settings: SyncSettings, progress: Progress) async throws -> SyncResult {
         let name = settings.share
-        await progress("Đang quét thư mục Document…", 0, nil)
+        await progress(tr("Đang quét thư mục Document…"), 0, nil)
         guard !name.isEmpty, try await dav.syncShares().contains(name) else {
-            throw failure("Thư mục Sync chưa khả dụng với địa chỉ máy chủ này.")
+            throw failure(tr("Thư mục Sync chưa khả dụng với địa chỉ máy chủ này."))
         }
         guard settings.documents ?? true else { return SyncResult() }
         let files = FileManager.default
@@ -224,7 +234,7 @@ enum FolderSync {
             let baseline = ledger.versions[path]
             if local[path]?.directory != true && remote[path]?.directory != true {
                 done += 1
-                if done.isMultiple(of: 32) { await progress("Đang đối chiếu", done - 1, total) }
+                if done.isMultiple(of: 32) { await progress(tr("Đang đối chiếu"), done - 1, total) }
             }
             if blocked.contains(path) { continue }
             let components = path.split(separator: "/")
@@ -272,21 +282,21 @@ enum FolderSync {
                 if let baseline, baseline.local == stamp { return baseline.digest }
                 let digest = try hash(phoneURL)
                 guard try FileStamp.read(phoneURL) == stamp else {
-                    throw failure("Tệp iPhone vừa thay đổi: " + phoneURL.lastPathComponent)
+                    throw failure(tr("Tệp iPhone vừa thay đổi: ") + phoneURL.lastPathComponent)
                 }
                 return digest
             }
 
             switch (digest, pc) {
             case let (digest?, nil) where direction.sends:
-                await progress("Đang gửi " + path, done - 1, total)
+                await progress(tr("Đang gửi ") + path, done - 1, total)
                 if let version = try await send(dav, from: phoneURL, to: pcURL, matching: digest, etag: nil, localStamp: localStamp) {
                     try ledger.record(path, version)
                 }
                 result.uploaded += 1
 
             case let (nil, pc?) where direction.receives:
-                await progress("Đang nhận " + path, done - 1, total)
+                await progress(tr("Đang nhận ") + path, done - 1, total)
                 if let version = try await receive(dav, from: pc, to: phoneURL, replacing: nil) {
                     try ledger.record(path, version)
                 }
@@ -300,7 +310,7 @@ enum FolderSync {
                         continue
                     }
                     if baseline.etag == tag, direction.sends {
-                        await progress("Đang gửi " + path, done - 1, total)
+                        await progress(tr("Đang gửi ") + path, done - 1, total)
                         if let version = try await send(dav, from: phoneURL, to: pcURL, matching: digest, etag: tag, localStamp: localStamp) {
                             try ledger.record(path, version)
                         }
@@ -308,7 +318,7 @@ enum FolderSync {
                         continue
                     }
                     if baseline.digest == digest, direction.receives {
-                        await progress("Đang nhận " + path, done - 1, total)
+                        await progress(tr("Đang nhận ") + path, done - 1, total)
                         if let version = try await receive(dav, from: pc, to: phoneURL, replacing: digest) {
                             try ledger.record(path, version)
                         }
@@ -322,7 +332,7 @@ enum FolderSync {
                     result.conflicts.append(path)
                     continue
                 }
-                await progress("Đang xác minh " + path, done - 1, total)
+                await progress(tr("Đang xác minh ") + path, done - 1, total)
                 let copy = try await dav.download(pc.url, etag: remoteTag)
                 defer { try? files.removeItem(at: copy) }
                 if try hash(copy) == digest {
@@ -398,7 +408,7 @@ enum FolderSync {
     private static func hash(_ url: URL) throws -> String {
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else {
-            throw failure("Không thể đồng bộ liên kết hoặc tệp đặc biệt.")
+            throw failure(tr("Không thể đồng bộ liên kết hoặc tệp đặc biệt."))
         }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
@@ -416,7 +426,7 @@ enum FolderSync {
         let snapshot = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try files.copyItem(at: local, to: snapshot)
         defer { try? files.removeItem(at: snapshot) }
-        guard try hash(snapshot) == digest else { throw failure("Tệp iPhone vừa thay đổi: " + local.lastPathComponent) }
+        guard try hash(snapshot) == digest else { throw failure(tr("Tệp iPhone vừa thay đổi: ") + local.lastPathComponent) }
         let savedTag = try await dav.upload(snapshot, to: remote, etag: etag).flatMap(strongETag)
         return savedTag.map { Version(digest: digest, etag: $0, local: localStamp) }
     }
@@ -430,7 +440,7 @@ enum FolderSync {
         let digest = try hash(temp)
         try localDirectory(local.deletingLastPathComponent())
         if let expected {
-            guard try hash(local) == expected else { throw failure("Tệp iPhone vừa thay đổi: " + local.lastPathComponent) }
+            guard try hash(local) == expected else { throw failure(tr("Tệp iPhone vừa thay đổi: ") + local.lastPathComponent) }
             _ = try files.replaceItemAt(local, withItemAt: temp)
         } else {
             try files.moveItem(at: temp, to: local)

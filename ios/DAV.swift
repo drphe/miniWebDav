@@ -19,11 +19,11 @@ struct Account: Codable, Identifiable {
         guard let scheme = parts?.scheme?.lowercased(), ["http", "https"].contains(scheme),
               let host = parts?.host, !host.isEmpty, parts?.user == nil, parts?.password == nil,
               parts?.query == nil, parts?.fragment == nil, let path = parts?.path, ["", "/"].contains(path)
-        else { throw failure("Nhập URL gốc của TranferIt, ví dụ http://192.168.1.10:8080.") }
+        else { throw failure(tr("Nhập URL gốc của TranferIt, ví dụ http://192.168.1.10:8080.")) }
         parts?.scheme = scheme
         parts?.path = "/"
         guard let url = parts?.url, (1...65535).contains(url.port ?? 443) else {
-            throw failure("Địa chỉ hoặc cổng máy chủ không hợp lệ.")
+            throw failure(tr("Địa chỉ hoặc cổng máy chủ không hợp lệ."))
         }
         return url
     }
@@ -69,8 +69,15 @@ enum AccountStore {
     }
 }
 
+func tr(_ key: String) -> String {
+    guard UserDefaults.standard.string(forKey: "language") == "en",
+          let path = Bundle.main.path(forResource: "en", ofType: "lproj"),
+          let translations = Bundle(path: path) else { return key }
+    return translations.localizedString(forKey: key, value: key, table: nil)
+}
+
 func failure(_ message: String) -> NSError {
-    NSError(domain: "TranferIt", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    NSError(domain: "TranferIt", code: 1, userInfo: [NSLocalizedDescriptionKey: tr(message)])
 }
 
 final class DAVSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -106,31 +113,30 @@ final class DAVSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let answer = challengeResponse(challenge)
+        completionHandler(answer.0, answer.1)
+    }
+
+    func challengeResponse(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               space.host.caseInsensitiveCompare(home.host ?? "") == .orderedSame,
               space.port == (home.port ?? 443), let trust = space.serverTrust
-        else { completionHandler(.performDefaultHandling, nil); return }
-        // This session only fetches public certificate bytes, without account credentials.
-        // An explicit fingerprint confirmation is required before the CA is used for login.
-        if certificateDownload {
-            completionHandler(.useCredential, URLCredential(trust: trust))
-            return
-        }
-        if anchors.isEmpty { completionHandler(.performDefaultHandling, nil); return }
+        else { return (.performDefaultHandling, nil) }
+        // Only certificate setup can fetch public CA bytes before fingerprint confirmation.
+        if certificateDownload { return (.useCredential, URLCredential(trust: trust)) }
+        if anchors.isEmpty { return (.performDefaultHandling, nil) }
         if allowSystemTrust, SecTrustEvaluateWithError(trust, nil) {
-            completionHandler(.useCredential, URLCredential(trust: trust))
-            return
+            return (.useCredential, URLCredential(trust: trust))
         }
 
-        // Require the authenticated server name/IP to match, even when using an imported CA.
         let policy = SecPolicyCreateSSL(true, space.host as CFString)
         guard SecTrustSetPolicies(trust, policy) == errSecSuccess,
               SecTrustSetAnchorCertificates(trust, anchors as CFArray) == errSecSuccess,
               SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
               SecTrustEvaluateWithError(trust, nil)
-        else { completionHandler(.rejectProtectionSpace, nil); return }
-        completionHandler(.useCredential, URLCredential(trust: trust))
+        else { return (.rejectProtectionSpace, nil) }
+        return (.useCredential, URLCredential(trust: trust))
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
@@ -167,7 +173,7 @@ struct LocalCertificate: Identifiable {
     var fingerprint: String { SHA256.hash(data: data).map { String(format: "%02X", $0) }.joined() }
 
     static func download(from host: URL, setupPort: Int? = nil) async throws -> Self {
-        guard host.scheme == "https" else { throw failure("Nhập địa chỉ HTTPS để tải chứng chỉ.") }
+        guard host.scheme == "https" else { throw failure(tr("Nhập địa chỉ HTTPS để tải chứng chỉ.")) }
         if setupPort == nil, let data = try? await fetch(host, bootstrap: true) {
             return Self(host: host, data: data)
         }
@@ -175,11 +181,11 @@ struct LocalCertificate: Identifiable {
         setup?.scheme = "http"
         let port = host.port ?? 443
         setup?.port = setupPort ?? (port == 65535 ? port - 1 : port + 1)
-        guard let url = setup?.url else { throw failure("Địa chỉ cài chứng chỉ không hợp lệ.") }
+        guard let url = setup?.url else { throw failure(tr("Địa chỉ cài chứng chỉ không hợp lệ.")) }
         do {
             return Self(host: host, data: try await fetch(url, bootstrap: false))
         } catch {
-            throw failure("Không tải được CA. Kiểm tra cùng Wi-Fi, tường lửa và nhập cổng từ dòng Trang cài chứng chỉ trong TranferIt Windows.")
+            throw failure(tr("Không tải được CA. Kiểm tra cùng Wi-Fi, tường lửa và nhập cổng từ dòng Trang cài chứng chỉ trong TranferIt Windows."))
         }
     }
 
@@ -196,13 +202,13 @@ struct LocalCertificate: Identifiable {
         let url = host.appendingPathComponent(".tranferit-trust").appendingPathComponent("TranferIt-Local-CA.cer")
         let (stream, response) = try await session.bytes(from: url)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              http.mimeType == "application/x-x509-ca-cert" else { throw failure("Máy chủ chưa cung cấp CA.") }
+              http.mimeType == "application/x-x509-ca-cert" else { throw failure(tr("Máy chủ chưa cung cấp CA.")) }
         var data = Data()
         for try await byte in stream {
-            guard data.count < 65536 else { throw failure("Tệp chứng chỉ vượt giới hạn.") }
+            guard data.count < 65536 else { throw failure(tr("Tệp chứng chỉ vượt giới hạn.")) }
             data.append(byte)
         }
-        guard SecCertificateCreateWithData(nil, data as CFData) != nil else { throw failure("Chứng chỉ không hợp lệ.") }
+        guard SecCertificateCreateWithData(nil, data as CFData) != nil else { throw failure(tr("Chứng chỉ không hợp lệ.")) }
         return data
     }
 }
@@ -308,13 +314,13 @@ final class DAV {
     }
 
     private func checked(_ response: URLResponse, accepts: Range<Int> = 200..<300) throws -> HTTPURLResponse {
-        guard let http = response as? HTTPURLResponse else { throw failure("Phản hồi máy chủ không hợp lệ.") }
+        guard let http = response as? HTTPURLResponse else { throw failure(tr("Phản hồi máy chủ không hợp lệ.")) }
         guard accepts.contains(http.statusCode) else {
             switch http.statusCode {
-            case 401: throw failure("Tên đăng nhập hoặc mật khẩu không đúng.")
-            case 403, 405: throw failure("Máy chủ từ chối thao tác WebDAV (HTTP \(http.statusCode)). Hãy kiểm tra quyền thư mục và địa chỉ LAN.")
-            case 412: throw failure("Tệp đã thay đổi trong lúc đồng bộ. Hãy làm mới và thử lại.")
-            default: throw failure("Máy chủ trả về HTTP \(http.statusCode).")
+            case 401: throw failure(tr("Tên đăng nhập hoặc mật khẩu không đúng."))
+            case 403, 405: throw failure(String(format: tr("Máy chủ từ chối thao tác WebDAV (HTTP %d). Hãy kiểm tra quyền thư mục và địa chỉ LAN."), http.statusCode))
+            case 412: throw failure(tr("Tệp đã thay đổi trong lúc đồng bộ. Hãy làm mới và thử lại."))
+            default: throw failure(String(format: tr("Máy chủ trả về HTTP %d."), http.statusCode))
             }
         }
         return http
@@ -324,7 +330,7 @@ final class DAV {
         let url = account.url.appendingPathComponent(".tranferit-sync", isDirectory: true)
         let (data, response) = try await session.data(for: request(url, "GET"))
         if (response as? HTTPURLResponse)?.statusCode == 404 {
-            throw failure("Máy chủ chưa mở danh sách Sync. Hãy cập nhật TranferIt trên PC lên v0.10.8 trở lên.")
+            throw failure(tr("Máy chủ chưa mở danh sách Sync. Hãy cập nhật TranferIt trên PC lên v0.10.8 trở lên."))
         }
         _ = try checked(response)
         return try JSONDecoder().decode([String].self, from: data).filter {
@@ -359,7 +365,7 @@ final class DAV {
         guard parser.parse(), listing.multistatus,
               let parent = URLComponents(url: folder, resolvingAgainstBaseURL: true),
               let parentPath = pathSegments(parent.percentEncodedPath) else {
-            throw failure("Danh sách WebDAV không hợp lệ.")
+            throw failure(tr("Danh sách WebDAV không hợp lệ."))
         }
         var entries: [DAVEntry] = []
         var seen = Set<URL>()
@@ -404,24 +410,27 @@ final class DAV {
     func download(_ url: URL, etag: String? = nil, progress: TransferProgress? = nil) async throws -> URL {
         var download = request(url, "GET")
         if let etag { download.setValue(etag, forHTTPHeaderField: "If-Match") }
-        let file: URL
+        let file: URL?
         let response: URLResponse
         if let progress {
             (file, response) = try await InteractiveDownload(trust: trust, progress: progress.report).run(download)
         } else {
-            (file, response) = try await session.download(for: download)
+            let payload = try await session.download(for: download)
+            (file, response) = (payload.0, payload.1)
         }
         do {
             _ = try checked(response, accepts: 200..<201)
+            guard let file else { throw failure(tr("Không lưu được tệp tải xuống.")) }
             return file
         } catch {
-            try? FileManager.default.removeItem(at: file)
+            if let file { try? FileManager.default.removeItem(at: file) }
             throw error
         }
     }
 
-    func upload(_ file: URL, to url: URL, etag: String? = nil) async throws -> String? {
+    func upload(_ file: URL, to url: URL, etag: String? = nil, timeout: TimeInterval? = nil) async throws -> String? {
         var upload = request(url, "PUT")
+        if let timeout { upload.timeoutInterval = timeout }
         upload.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         upload.setValue(etag ?? "*", forHTTPHeaderField: etag == nil ? "If-None-Match" : "If-Match")
         let (_, response) = try await session.upload(for: upload, fromFile: file)
@@ -464,17 +473,21 @@ final class DAV {
 }
 
 
-private final class InteractiveDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    private typealias Payload = (URL, URLResponse)
+private final class InteractiveDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private typealias Payload = (URL?, URLResponse)
     private let trust: DAVSessionDelegate
     private let progress: @Sendable (Int64, Int64) -> Void
     private let lock = NSLock()
-    private var task: URLSessionDownloadTask?
+    private var task: URLSessionDataTask?
     private var cancelled = false
     private var continuation: CheckedContinuation<Payload, Error>?
     // These fields are only accessed by the serial delegate queue.
     private var savedFile: URL?
+    private var output: FileHandle?
     private var saveError: Error?
+    private var written: Int64 = 0
+    private var expected: Int64 = 0
+    private var rejectedResponse: URLResponse?
     private var lastUpdate: TimeInterval = 0
 
     init(trust: DAVSessionDelegate, progress: @escaping @Sendable (Int64, Int64) -> Void) {
@@ -482,7 +495,7 @@ private final class InteractiveDownload: NSObject, URLSessionDownloadDelegate, @
         self.progress = progress
     }
 
-    func run(_ request: URLRequest) async throws -> (URL, URLResponse) {
+    func run(_ request: URLRequest) async throws -> (URL?, URLResponse) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCredentialStorage = nil
         configuration.httpShouldSetCookies = false
@@ -497,7 +510,7 @@ private final class InteractiveDownload: NSObject, URLSessionDownloadDelegate, @
                         return
                     }
                     self.continuation = continuation
-                    let task = session.downloadTask(with: request)
+                    let task = session.dataTask(with: request)
                     task.priority = URLSessionTask.highPriority
                     self.task = task
                     task.resume()
@@ -524,21 +537,42 @@ private final class InteractiveDownload: NSObject, URLSessionDownloadDelegate, @
         completionHandler(nil)
     }
 
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
-                    didWriteData count: Int64, totalBytesWritten written: Int64, totalBytesExpectedToWrite total: Int64) {
-        let now = ProcessInfo.processInfo.systemUptime
-        if now - lastUpdate >= 0.2 || written == total {
-            lastUpdate = now
-            progress(written, total)
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            rejectedResponse = response
+            completionHandler(.cancel)
+            return
+        }
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        do {
+            guard FileManager.default.createFile(atPath: target.path, contents: nil) else {
+                throw failure(tr("Không lưu được tệp tải xuống."))
+            }
+            savedFile = target
+            output = try FileHandle(forWritingTo: target)
+            expected = response.expectedContentLength
+            completionHandler(.allow)
+        } catch {
+            saveError = error
+            completionHandler(.cancel)
         }
     }
 
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard let output, saveError == nil else { return }
         do {
-            try FileManager.default.moveItem(at: location, to: target)
-            savedFile = target
-        } catch { saveError = error }
+            try output.write(contentsOf: data)
+            written += Int64(data.count)
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastUpdate >= 0.2 || written == expected {
+                lastUpdate = now
+                progress(written, expected)
+            }
+        } catch {
+            saveError = error
+            dataTask.cancel()
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -548,11 +582,17 @@ private final class InteractiveDownload: NSObject, URLSessionDownloadDelegate, @
             self.task = nil
             return value
         }
-        if !wasCancelled, error == nil, let savedFile, let response = task.response {
+        do { try output?.close() }
+        catch { saveError = saveError ?? error }
+        output = nil
+        if !wasCancelled, let rejectedResponse {
+            pending?.resume(returning: (nil, rejectedResponse))
+        } else if !wasCancelled, error == nil, saveError == nil, let savedFile, let response = task.response {
+            progress(written, expected)
             pending?.resume(returning: (savedFile, response))
         } else {
             if let savedFile { try? FileManager.default.removeItem(at: savedFile) }
-            pending?.resume(throwing: error ?? saveError ?? (wasCancelled ? CancellationError() : failure("Không lưu được tệp tải xuống.")))
+            pending?.resume(throwing: saveError ?? error ?? (wasCancelled ? CancellationError() : failure("Không lưu được tệp tải xuống.")))
         }
     }
 }

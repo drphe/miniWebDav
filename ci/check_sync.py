@@ -47,14 +47,21 @@ class Fixture(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             return
-        if self.path == "/preview":
+        if self.path == "/missing-preview":
+            self.reply(404)
+            return
+        if self.path in {"/preview", "/preview-chunked"}:
+            chunked = self.path.endswith("chunked")
             self.send_response(200)
-            self.send_header("Content-Length", "524288")
+            self.send_header("Transfer-Encoding" if chunked else "Content-Length", "chunked" if chunked else "524288")
             self.end_headers()
             for _ in range(8):
-                self.wfile.write(b"z" * 65_536)
+                data = b"z" * 65_536
+                self.wfile.write(b"10000\r\n" + data + b"\r\n" if chunked else data)
                 self.wfile.flush()
                 time.sleep(0.14)
+            if chunked:
+                self.wfile.write(b"0\r\n\r\n")
             return
         name = self.path.split("/")[-1]
         self.requested[name] += 1
