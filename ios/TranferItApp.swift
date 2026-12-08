@@ -173,7 +173,7 @@ final class AppModel: ObservableObject {
         let running = Task.detached(priority: .utility) {
             var messages: [String] = []
             if folders {
-                do { messages.append(try await FolderSync.start(DAV(account), selected, progress: progress).summary) }
+                do { messages.append(try await FolderSync.start(selected.client(account), selected, progress: progress).summary) }
                 catch { if !Task.isCancelled { messages.append(connectionMessage(error)) } }
             }
             if camera, !Task.isCancelled {
@@ -334,6 +334,33 @@ struct SyncView: View {
 
     var body: some View {
         Form {
+            if model.syncing || !message.isEmpty || !model.status.isEmpty {
+                Section {
+                    if model.syncing {
+                        if let total = model.total {
+                            ProgressView(value: Double(model.completed), total: Double(max(total, 1))) {
+                                Text("\(model.completed)/\(total) tệp")
+                            } currentValueLabel: { Text(model.progressLabel).lineLimit(1) }
+                        } else { ProgressView(model.progressLabel) }
+                        Button("Dừng", role: .cancel) { Task { await model.stopSync() } }
+                    }
+                    if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+                    if !model.status.isEmpty { Text(model.status).foregroundStyle(.secondary) }
+                }
+            }
+            Section("Kết nối đồng bộ") {
+                Toggle("Dùng Cloudflare cho máy chủ này", isOn: option(\.useTunnel, false))
+                if model.settings.useTunnel == true {
+                    TextField("https://ten.trycloudflare.com", text: Binding(
+                        get: { model.settings.tunnelAddress ?? "" },
+                        set: { model.settings.tunnelAddress = $0 }
+                    ))
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    Button("Tìm thư mục Sync") { Task { await load() } }
+                    Text("Dùng cùng tài khoản và thư mục Document khi đổi giữa LAN và Cloudflare.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             Section("Đồng bộ thư viện và thư mục") {
                 Picker("Thư mục Sync", selection: $model.settings.share) {
                     Text("Chọn thư mục Sync").tag("")
@@ -367,20 +394,6 @@ struct SyncView: View {
             } footer: {
                 Text("Ảnh và video được lưu vào Camera Upload, cùng cấp với Document. iOS quyết định thời gian chạy nền. Với Wi-Fi only, ảnh chỉ có trên iCloud sẽ chờ được tải về iPhone.")
             }
-            if model.syncing || !message.isEmpty || !model.status.isEmpty {
-                Section {
-                    if model.syncing {
-                        if let total = model.total {
-                            ProgressView(value: Double(model.completed), total: Double(max(total, 1))) {
-                                Text("\(model.completed)/\(total) tệp")
-                            } currentValueLabel: { Text(model.progressLabel).lineLimit(1) }
-                        } else { ProgressView(model.progressLabel) }
-                        Button("Dừng", role: .cancel) { Task { await model.stopSync() } }
-                    }
-                    if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
-                    if !model.status.isEmpty { Text(model.status).foregroundStyle(.secondary) }
-                }
-            }
             if !model.settings.share.isEmpty {
                 Section("Thư mục trên iPhone") {
                     let folder = FolderSync.localFolder(account, model.settings.share)
@@ -397,6 +410,7 @@ struct SyncView: View {
         .task { await load() }
         .onChange(of: model.settings) { _ in model.updateSettings() }
         .onChange(of: model.settings.share) { _ in sizes = [:] }
+        .onChange(of: model.settings.useTunnel) { _ in shares = []; Task { await load() } }
         .onChange(of: model.settings.cameraAuto) { if $0 == true { Task { await requestPhotos() } } }
     }
 
@@ -416,7 +430,7 @@ struct SyncView: View {
 
     private func load() async {
         do {
-            shares = try await DAV(account).syncShares()
+            shares = try await model.settings.client(account).syncShares()
             message = shares.isEmpty ? "Hãy chia sẻ thư mục loại Sync. Nếu dùng địa chỉ Cloudflare, bật Cho phép đồng bộ Sync qua Cloudflare trên Windows." : ""
         } catch { message = connectionMessage(error) }
     }
@@ -425,11 +439,11 @@ struct SyncView: View {
         let selected = model.settings.share
         message = "Đang tính dung lượng…"
         do {
-            let client = DAV(account)
+            let client = try model.settings.client(account)
             for area in SyncArea.allCases {
                 let local = FolderSync.localFolder(account, selected)
                 let localSize = await Task.detached { StorageTools.size(of: local) }.value
-                let remote = account.url.appendingPathComponent(selected, isDirectory: true)
+                let remote = client.baseURL.appendingPathComponent(selected, isDirectory: true)
                     .appendingPathComponent(area.rawValue, isDirectory: true)
                 let remoteSize = try await client.directorySize(remote)
                 guard model.settings.share == selected else { return }

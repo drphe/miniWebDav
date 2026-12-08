@@ -31,6 +31,15 @@ struct SyncSettings: Codable, Equatable {
     var cameraVideo: Bool? = false
     var cameraWiFi: Bool? = true
     var cameraBackground: Bool? = false
+    var useTunnel: Bool?
+    var tunnelAddress: String?
+
+    func client(_ account: Account, wifiOnly: Bool = false) throws -> DAV {
+        guard useTunnel == true else { return DAV(account, wifiOnly: wifiOnly) }
+        let url = try Account.endpoint(tunnelAddress ?? "")
+        guard url.scheme == "https" else { throw failure("Địa chỉ Cloudflare phải dùng HTTPS.") }
+        return DAV(account, wifiOnly: wifiOnly, endpoint: url)
+    }
 
     static func load(_ account: Account) -> Self {
         guard let data = UserDefaults.standard.data(forKey: "sync." + account.id) else { return .init() }
@@ -94,7 +103,7 @@ enum FolderSync {
         }
         guard settings.documents ?? true else { return SyncResult() }
         let files = FileManager.default
-        let remoteRoot = dav.account.url.appendingPathComponent(name, isDirectory: true)
+        let remoteRoot = dav.baseURL.appendingPathComponent(name, isDirectory: true)
             .appendingPathComponent("Document", isDirectory: true)
         let localRoot = localFolder(dav.account, name)
         try localDirectory(localRoot)

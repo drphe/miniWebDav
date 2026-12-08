@@ -307,7 +307,7 @@ private final class PhoneHTTP {
         var response = Data("HTTP/1.1 \(code) \(reason)\r\nContent-Type: application/json\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n".utf8)
         response.append(data)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            connection.send(content: response, completion: .contentProcessed { error in
+            connection.send(content: response, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { error in
                 if let error { continuation.resume(throwing: error) }
                 else { continuation.resume() }
             })

@@ -258,17 +258,24 @@ private final class DAVListing: NSObject, XMLParserDelegate {
 
 final class DAV {
     let account: Account
+    let baseURL: URL
     private let session: URLSession
 
-    init(_ account: Account, wifiOnly: Bool = false) {
+    init(_ account: Account, wifiOnly: Bool = false, endpoint: URL? = nil) {
         self.account = account
+        baseURL = endpoint ?? account.url
+        var connection = account
+        if let endpoint, endpoint != account.url {
+            connection.url = endpoint
+            connection.certificate = nil
+        }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCredentialStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 20
         configuration.allowsCellularAccess = !wifiOnly
         configuration.allowsExpensiveNetworkAccess = !wifiOnly
-        session = URLSession(configuration: configuration, delegate: DAVSessionDelegate(account), delegateQueue: nil)
+        session = URLSession(configuration: configuration, delegate: DAVSessionDelegate(connection), delegateQueue: nil)
     }
 
     deinit { session.finishTasksAndInvalidate() }
@@ -296,7 +303,7 @@ final class DAV {
     }
 
     func syncShares() async throws -> [String] {
-        let url = account.url.appendingPathComponent(".tranferit-sync", isDirectory: true)
+        let url = baseURL.appendingPathComponent(".tranferit-sync", isDirectory: true)
         let (data, response) = try await session.data(for: request(url, "GET"))
         if (response as? HTTPURLResponse)?.statusCode == 404 { return [] }
         _ = try checked(response)
@@ -306,7 +313,7 @@ final class DAV {
     }
 
     func sharedFolders() async throws -> [SharedFolder] {
-        let url = account.url.appendingPathComponent(".tranferit-shares", isDirectory: true)
+        let url = baseURL.appendingPathComponent(".tranferit-shares", isDirectory: true)
         let (data, response) = try await session.data(for: request(url, "GET"))
         if (response as? HTTPURLResponse)?.statusCode == 404 { return [] }
         _ = try checked(response)

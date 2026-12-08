@@ -68,11 +68,11 @@ enum CameraUpload {
             throw failure("Hãy cho TranferIt quyền đọc thư viện ảnh để dùng Camera Upload.")
         }
 
-        let dav = DAV(account, wifiOnly: settings.cameraWiFi ?? true)
+        let dav = try settings.client(account, wifiOnly: settings.cameraWiFi ?? true)
         guard try await dav.syncShares().contains(settings.share) else {
             throw failure("Hãy chọn thư mục Sync khả dụng với máy chủ này.")
         }
-        let media = account.url.appendingPathComponent(settings.share, isDirectory: true)
+        let media = dav.baseURL.appendingPathComponent(settings.share, isDirectory: true)
         let name = "Camera Upload"
         let destination = media.appendingPathComponent(name, isDirectory: true)
         if !(try await dav.list(media)).contains(where: { $0.name == name && $0.directory }) {
@@ -146,12 +146,12 @@ enum CameraUpload {
     private static func export(_ resource: PHAssetResource, to url: URL, allowCloud: Bool) async throws {
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = allowCloud
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options) {
-                if let error = $0 { continuation.resume(throwing: error) }
-                else { continuation.resume() }
+        let export = try PhotoExport(url)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                export.start(resource, options: options, continuation: continuation)
             }
-        }
+        } onCancel: { export.cancel() }
     }
 
     private static func onWiFi() async -> Bool {
@@ -164,5 +164,64 @@ enum CameraUpload {
             }
             monitor.start(queue: DispatchQueue(label: "app.tranferit.wifi"))
         }
+    }
+}
+
+private final class PhotoExport: @unchecked Sendable {
+    private let lock = NSLock()
+    private let manager = PHAssetResourceManager.default()
+    private var file: FileHandle?
+    private var request: PHAssetResourceDataRequestID?
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var result: Result<Void, Error>?
+
+    init(_ url: URL) throws {
+        guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
+            throw failure("Không tạo được tệp ảnh tạm.")
+        }
+        file = try FileHandle(forWritingTo: url)
+    }
+
+    func start(_ resource: PHAssetResource, options: PHAssetResourceRequestOptions,
+               continuation: CheckedContinuation<Void, Error>) {
+        lock.lock()
+        if let result {
+            lock.unlock()
+            continuation.resume(with: result)
+            return
+        }
+        self.continuation = continuation
+        lock.unlock()
+        let id = manager.requestData(for: resource, options: options, dataReceivedHandler: { [self] in write($0) }) { [self] error in
+            finish(error.map { .failure($0) } ?? .success(()), cancelRequest: false)
+        }
+        lock.lock()
+        request = id
+        let finished = result != nil
+        lock.unlock()
+        if finished { manager.cancelDataRequest(id) }
+    }
+
+    func cancel() { finish(.failure(CancellationError()), cancelRequest: true) }
+
+    private func write(_ data: Data) {
+        lock.lock()
+        do { try file?.write(contentsOf: data); lock.unlock() }
+        catch { lock.unlock(); finish(.failure(error), cancelRequest: true) }
+    }
+
+    private func finish(_ outcome: Result<Void, Error>, cancelRequest: Bool) {
+        lock.lock()
+        guard result == nil else { lock.unlock(); return }
+        result = outcome
+        let id = request
+        let pending = continuation
+        continuation = nil
+        let output = file
+        file = nil
+        lock.unlock()
+        try? output?.close()
+        if cancelRequest, let id { manager.cancelDataRequest(id) }
+        pending?.resume(with: outcome)
     }
 }
