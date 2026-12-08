@@ -445,19 +445,24 @@ struct SyncView: View {
     @State private var message = ""
     @State private var sizes: [SyncArea: String] = [:]
     @State private var progressFrame: CGRect = .null
-    @State private var sawProgress = false
+    @State private var progressOverlayReady = false
 
     var body: some View {
         ScrollViewReader { reader in
             syncForm
-                .onPreferenceChange(SyncProgressFrame.self) {
-                    progressFrame = $0
-                    if !$0.isNull { sawProgress = true }
+                .task(id: model.syncing) {
+                    progressOverlayReady = false
+                    if model.syncing {
+                        // A lazy Form may not have created the progress row yet.
+                        do {
+                            try await Task.sleep(nanoseconds: 200_000_000)
+                            progressOverlayReady = true
+                        } catch {}
+                    }
                 }
-                .onChange(of: model.syncing) { if !$0 { sawProgress = false } }
                 .overlay(alignment: .bottomTrailing) {
                     GeometryReader { viewport in
-                        if model.syncing && sawProgress &&
+                        if model.syncing && progressOverlayReady &&
                             (progressFrame.isNull || progressFrame.maxY <= viewport.frame(in: .global).minY) {
                             Button {
                                 withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo("sync-progress", anchor: .top) }
@@ -508,8 +513,11 @@ struct SyncView: View {
                         }
                         .background {
                             GeometryReader { geometry in
-                                Color.clear.preference(key: SyncProgressFrame.self,
-                                                       value: geometry.frame(in: .global))
+                                let frame = geometry.frame(in: .global)
+                                Color.clear
+                                    .onAppear { progressFrame = frame }
+                                    .onChange(of: frame) { progressFrame = $0 }
+                                    .onDisappear { progressFrame = .null }
                             }
                         }
                         .id("sync-progress")
@@ -1119,14 +1127,6 @@ private struct FileActivity: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-
-private struct SyncProgressFrame: PreferenceKey {
-    static let defaultValue: CGRect = .null
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
-        let next = nextValue()
-        if !next.isNull { value = next }
-    }
-}
 
 extension View {
     func tranferGlassPage() -> some View {
