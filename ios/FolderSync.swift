@@ -31,16 +31,6 @@ struct SyncSettings: Codable, Equatable {
     var cameraVideo: Bool? = false
     var cameraWiFi: Bool? = true
     var cameraBackground: Bool? = false
-    var useTunnel: Bool?
-    var tunnelAddress: String?
-
-    func client(_ account: Account, wifiOnly: Bool = false) throws -> DAV {
-        guard useTunnel == true else { return DAV(account, wifiOnly: wifiOnly) }
-        let url = try Account.endpoint(tunnelAddress ?? "")
-        guard url.scheme == "https" else { throw failure("Địa chỉ Cloudflare phải dùng HTTPS.") }
-        return DAV(account, wifiOnly: wifiOnly, endpoint: url)
-    }
-
     static func load(_ account: Account) -> Self {
         guard let data = UserDefaults.standard.data(forKey: "sync." + account.id) else { return .init() }
         return (try? JSONDecoder().decode(Self.self, from: data)) ?? .init()
@@ -79,10 +69,31 @@ enum FolderSync {
     }
 
     static let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    static let inbox = documents.appendingPathComponent("TranferIt", isDirectory: true)
+    static let inbox = documents.appendingPathComponent("Document", isDirectory: true)
     private static let inboxOwner = "syncInboxOwner"
 
-    static func prepareInbox() throws { try localDirectory(inbox) }
+    static func prepareInbox() throws {
+        let files = FileManager.default
+        let legacy = documents.appendingPathComponent("TranferIt", isDirectory: true)
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        let info = try? legacy.resourceValues(forKeys: keys)
+        if info?.isDirectory == true && info?.isSymbolicLink != true {
+            if !files.fileExists(atPath: inbox.path) {
+                try files.moveItem(at: legacy, to: inbox)
+                return
+            }
+            try localDirectory(inbox)
+            let entries = try files.contentsOfDirectory(at: legacy, includingPropertiesForKeys: nil)
+            let existing = try files.contentsOfDirectory(atPath: inbox.path)
+            let names = Set(existing.map { $0.precomposedStringWithCanonicalMapping.lowercased() })
+            for item in entries where !names.contains(item.lastPathComponent.precomposedStringWithCanonicalMapping.lowercased()) {
+                let target = inbox.appendingPathComponent(item.lastPathComponent)
+                try files.moveItem(at: item, to: target)
+            }
+            if try files.contentsOfDirectory(atPath: legacy.path).isEmpty { try files.removeItem(at: legacy) }
+        }
+        try localDirectory(inbox)
+    }
 
     static func localFolder(_ account: Account, _ share: String) -> URL {
         let key = account.id + "/" + share
@@ -103,7 +114,7 @@ enum FolderSync {
         }
         guard settings.documents ?? true else { return SyncResult() }
         let files = FileManager.default
-        let remoteRoot = dav.baseURL.appendingPathComponent(name, isDirectory: true)
+        let remoteRoot = dav.account.url.appendingPathComponent(name, isDirectory: true)
             .appendingPathComponent("Document", isDirectory: true)
         let localRoot = localFolder(dav.account, name)
         try localDirectory(localRoot)

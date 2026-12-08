@@ -258,24 +258,17 @@ private final class DAVListing: NSObject, XMLParserDelegate {
 
 final class DAV {
     let account: Account
-    let baseURL: URL
     private let session: URLSession
 
-    init(_ account: Account, wifiOnly: Bool = false, endpoint: URL? = nil) {
+    init(_ account: Account, wifiOnly: Bool = false) {
         self.account = account
-        baseURL = endpoint ?? account.url
-        var connection = account
-        if let endpoint, endpoint != account.url {
-            connection.url = endpoint
-            connection.certificate = nil
-        }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCredentialStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 20
         configuration.allowsCellularAccess = !wifiOnly
         configuration.allowsExpensiveNetworkAccess = !wifiOnly
-        session = URLSession(configuration: configuration, delegate: DAVSessionDelegate(connection), delegateQueue: nil)
+        session = URLSession(configuration: configuration, delegate: DAVSessionDelegate(account), delegateQueue: nil)
     }
 
     deinit { session.finishTasksAndInvalidate() }
@@ -303,9 +296,11 @@ final class DAV {
     }
 
     func syncShares() async throws -> [String] {
-        let url = baseURL.appendingPathComponent(".tranferit-sync", isDirectory: true)
+        let url = account.url.appendingPathComponent(".tranferit-sync", isDirectory: true)
         let (data, response) = try await session.data(for: request(url, "GET"))
-        if (response as? HTTPURLResponse)?.statusCode == 404 { return [] }
+        if (response as? HTTPURLResponse)?.statusCode == 404 {
+            throw failure("Máy chủ chưa mở danh sách Sync. Hãy cập nhật TranferIt trên PC lên v0.10.8 trở lên.")
+        }
         _ = try checked(response)
         return try JSONDecoder().decode([String].self, from: data).filter {
             !$0.isEmpty && $0.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95 }
@@ -313,7 +308,7 @@ final class DAV {
     }
 
     func sharedFolders() async throws -> [SharedFolder] {
-        let url = baseURL.appendingPathComponent(".tranferit-shares", isDirectory: true)
+        let url = account.url.appendingPathComponent(".tranferit-shares", isDirectory: true)
         let (data, response) = try await session.data(for: request(url, "GET"))
         if (response as? HTTPURLResponse)?.statusCode == 404 { return [] }
         _ = try checked(response)

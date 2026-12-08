@@ -170,6 +170,7 @@ final class AppModel: ObservableObject {
         guard !syncing, let account, !settings.share.isEmpty, !Task.isCancelled, folders || camera else { return }
         let selected = settings
         syncing = true
+        status = ""
         progressLabel = "Đang chuẩn bị…"
         completed = 0
         total = nil
@@ -177,12 +178,12 @@ final class AppModel: ObservableObject {
         jobID = id
         defer { finishSync(id) }
         let progress: FolderSync.Progress = { [weak self] label, done, total in
-            await self?.updateProgress(label, done, total)
+            await self?.updateProgress(id, label, done, total)
         }
         let running = Task.detached(priority: .utility) {
             var messages: [String] = []
             if folders {
-                do { messages.append(try await FolderSync.start(selected.client(account), selected, progress: progress).summary) }
+                do { messages.append(try await FolderSync.start(DAV(account), selected, progress: progress).summary) }
                 catch { if !Task.isCancelled { messages.append(connectionMessage(error)) } }
             }
             if camera, !Task.isCancelled {
@@ -198,7 +199,8 @@ final class AppModel: ObservableObject {
         else if !messages.isEmpty { status = messages.joined(separator: "\n") }
     }
 
-    private func updateProgress(_ label: String, _ done: Int, _ count: Int?) {
+    private func updateProgress(_ id: UUID, _ label: String, _ done: Int, _ count: Int?) {
+        guard jobID == id else { return }
         progressLabel = label
         completed = done
         total = count
@@ -283,6 +285,7 @@ struct LoginView: View {
             if loading { ProgressView() }
             if !message.isEmpty { Text(message).foregroundStyle(.red) }
         }
+        .tranferGlassPage()
         .navigationTitle("Thêm máy chủ")
         .sheet(item: $candidate) { pending in
             NavigationStack {
@@ -341,33 +344,60 @@ struct SyncView: View {
     @State private var shares: [String] = []
     @State private var message = ""
     @State private var sizes: [SyncArea: String] = [:]
-    @State private var tunnelDraft = ""
+    @State private var progressFrame: CGRect = .null
 
     var body: some View {
+        ScrollViewReader { reader in
+            syncForm
+                .coordinateSpace(name: "sync-scroll")
+                .onPreferenceChange(SyncProgressFrame.self) { progressFrame = $0 }
+                .overlay(alignment: .bottomTrailing) {
+                    if model.syncing && (progressFrame.isNull || progressFrame.midY <= 8) {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo("sync-progress", anchor: .top) }
+                        } label: {
+                            floatingProgress
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Hiện tiến trình đồng bộ")
+                        .padding(.trailing, 20)
+                        .padding(.bottom, 12)
+                    }
+                }
+        }
+        .navigationTitle("Đồng bộ")
+        .toolbar {
+            Button { Task { await load() } } label: { Label("Làm mới", systemImage: "arrow.clockwise") }
+        }
+        .task { await load() }
+        .onChange(of: model.settings) { _ in model.updateSettings() }
+        .onChange(of: model.settings.share) { _ in sizes = [:] }
+        .onChange(of: model.settings.cameraAuto) { if $0 == true { Task { await requestPhotos() } } }
+    }
+
+    private var syncForm: some View {
         Form {
             if model.syncing || !message.isEmpty || !model.status.isEmpty {
                 Section {
                     if model.syncing {
-                        if let total = model.total {
-                            ProgressView(value: Double(model.completed), total: Double(max(total, 1))) {
-                                Text("\(model.completed)/\(total) tệp")
-                            } currentValueLabel: { Text(model.progressLabel).lineLimit(1) }
-                        } else { ProgressView(model.progressLabel) }
-                        Button("Dừng", role: .cancel) { Task { await model.stopSync() } }
+                        VStack(alignment: .leading, spacing: 12) {
+                            if let total = model.total {
+                                ProgressView(value: Double(model.completed), total: Double(max(total, 1))) {
+                                    Text("\(model.completed)/\(total) tệp")
+                                } currentValueLabel: { Text(model.progressLabel).lineLimit(1) }
+                            } else { ProgressView(model.progressLabel) }
+                            Button("Dừng", role: .cancel) { Task { await model.stopSync() } }
+                        }
+                        .background {
+                            GeometryReader { geometry in
+                                Color.clear.preference(key: SyncProgressFrame.self,
+                                                       value: geometry.frame(in: .named("sync-scroll")))
+                            }
+                        }
+                        .id("sync-progress")
                     }
                     if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
-                    if !model.status.isEmpty { Text(model.status).foregroundStyle(.secondary) }
-                }
-            }
-            Section("Kết nối đồng bộ") {
-                Toggle("Dùng Cloudflare cho máy chủ này", isOn: option(\.useTunnel, false))
-                if model.settings.useTunnel == true {
-                    TextField("https://ten.trycloudflare.com", text: $tunnelDraft)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    Button("Áp dụng URL Cloudflare") { Task { await applyTunnel() } }
-                        .disabled(tunnelDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Text("Dùng cùng tài khoản và thư mục Document khi đổi giữa LAN và Cloudflare.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    if !model.status.isEmpty, !model.syncing { Text(model.status).foregroundStyle(.secondary) }
                 }
             }
             Section("Đồng bộ thư viện và thư mục") {
@@ -412,15 +442,25 @@ struct SyncView: View {
                 }
             }
         }
-        .navigationTitle("Đồng bộ")
-        .toolbar {
-            Button { Task { await load() } } label: { Label("Làm mới", systemImage: "arrow.clockwise") }
+        .tranferGlassPage()
+    }
+
+    private var floatingProgress: some View {
+        let fraction = model.total.map { min(1, max(0, Double(model.completed) / Double(max($0, 1)))) }
+        return ZStack {
+            Circle().fill(.regularMaterial)
+            Circle().strokeBorder(Color.accentColor.opacity(0.18), lineWidth: 5)
+            if let fraction {
+                Circle().trim(from: 0, to: fraction).stroke(.tint, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).padding(2.5)
+                Text(fraction, format: .percent.precision(.fractionLength(0)))
+                    .font(.system(.footnote, design: .rounded).bold()).monospacedDigit()
+            } else {
+                ProgressView().controlSize(.small)
+            }
         }
-        .task { tunnelDraft = model.settings.tunnelAddress ?? ""; await load() }
-        .onChange(of: model.settings) { _ in model.updateSettings() }
-        .onChange(of: model.settings.share) { _ in sizes = [:] }
-        .onChange(of: model.settings.useTunnel) { _ in shares = []; Task { await load() } }
-        .onChange(of: model.settings.cameraAuto) { if $0 == true { Task { await requestPhotos() } } }
+        .frame(width: 58, height: 58)
+        .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
     }
 
     private var ready: Bool { shares.contains(model.settings.share) }
@@ -439,17 +479,8 @@ struct SyncView: View {
 
     private func load() async {
         do {
-            shares = try await model.settings.client(account).syncShares()
-            message = shares.isEmpty ? "Hãy chia sẻ thư mục loại Sync. Nếu dùng địa chỉ Cloudflare, bật Cho phép đồng bộ Sync qua Cloudflare trên Windows." : ""
-        } catch { message = connectionMessage(error) }
-    }
-
-    private func applyTunnel() async {
-        do {
-            let endpoint = try Account.endpoint(tunnelDraft)
-            guard endpoint.scheme == "https" else { throw failure("Địa chỉ Cloudflare phải dùng HTTPS.") }
-            model.settings.tunnelAddress = endpoint.absoluteString
-            await load()
+            shares = try await DAV(account).syncShares()
+            message = shares.isEmpty ? "Hãy chia sẻ một thư mục loại Sync trên máy chủ đang đăng nhập." : ""
         } catch { message = connectionMessage(error) }
     }
 
@@ -457,11 +488,11 @@ struct SyncView: View {
         let selected = model.settings.share
         message = "Đang tính dung lượng…"
         do {
-            let client = try model.settings.client(account)
+            let client = DAV(account)
             for area in SyncArea.allCases {
                 let local = FolderSync.localFolder(account, selected)
                 let localSize = await Task.detached { StorageTools.size(of: local) }.value
-                let remote = client.baseURL.appendingPathComponent(selected, isDirectory: true)
+                let remote = account.url.appendingPathComponent(selected, isDirectory: true)
                     .appendingPathComponent(area.rawValue, isDirectory: true)
                 let remoteSize = try await client.directorySize(remote)
                 guard model.settings.share == selected else { return }
@@ -527,6 +558,7 @@ struct PreferencesView: View {
                 if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
             }
         }
+        .tranferGlassPage()
         .navigationTitle("Cài đặt")
         .alert("Dừng đồng bộ và chuyển tài khoản?",
                isPresented: Binding(get: { switching != nil }, set: { if !$0 { switching = nil } }),
@@ -604,6 +636,7 @@ struct LibraryView: View {
                 Text(summary + (size.map { " · " + StorageTools.display($0) } ?? " · đang tính dung lượng…"))
             }
         }
+        .tranferGlassPage()
         .navigationTitle(title)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tìm trong thư mục")
         .refreshable { await load(); await loadSize() }
@@ -619,18 +652,6 @@ struct LibraryView: View {
         }
         .quickLookPreview($preview)
         .sheet(item: $exporting) { file in FileActivity(url: file.url) }
-        .sheet(item: $downloading, onDismiss: showDownloaded) { item in
-            VStack(alignment: .leading, spacing: 20) {
-                Text("Đang tải xuống").font(.headline)
-                Text(item.name).lineLimit(2)
-                if bytesExpected > 0 {
-                    ProgressView(value: Double(bytesReceived), total: Double(bytesExpected))
-                    Text(StorageTools.display(bytesReceived) + " / " + StorageTools.display(bytesExpected))
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else { ProgressView() }
-                Button("Hủy tải", role: .cancel) { cancelDownload() }
-            }.padding(24).presentationDetents([.medium]).interactiveDismissDisabled()
-        }
         .sheet(item: $moving) { item in
             if let share {
                 let root = account.url.appendingPathComponent(share.name, isDirectory: true)
@@ -643,18 +664,50 @@ struct LibraryView: View {
                 }
             }
         }
-        .alert("Đổi tên", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
-               presenting: renaming) { item in
-            TextField("Tên mới", text: $newName)
-            Button("Lưu") { Task { await rename(item, to: newName) } }
-            Button("Hủy", role: .cancel) {}
-        }
         .confirmationDialog("Xóa khỏi máy chủ?",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             presenting: deleting) { item in
             Button("Xóa", role: .destructive) { Task { await remove(item) } }
         } message: { item in
             Text(item.name + (item.directory ? " và toàn bộ nội dung bên trong sẽ bị xóa trên máy chủ." : " sẽ bị xóa trên máy chủ."))
+        }
+        .onChange(of: downloading?.id) { if $0 == nil { showDownloaded() } }
+        .overlay {
+            if let downloading { downloadPanel(downloading) }
+            if let renaming { renamePanel(renaming) }
+        }
+    }
+
+    private func downloadPanel(_ item: DAVEntry) -> some View {
+        GlassPopup(symbol: "doc.badge.arrow.down", title: "Đang tải tệp") {
+            Text(item.name).font(.subheadline).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if bytesExpected > 0 {
+                ProgressView(value: min(Double(bytesReceived), Double(bytesExpected)), total: Double(bytesExpected))
+                Text(StorageTools.display(bytesReceived) + " / " + StorageTools.display(bytesExpected))
+                    .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+            } else { ProgressView() }
+            Button("Hủy tải", role: .cancel) { cancelDownload() }
+                .buttonStyle(.bordered)
+        }
+    }
+
+    private func renamePanel(_ item: DAVEntry) -> some View {
+        GlassPopup(symbol: item.directory ? "folder" : "doc", title: "Đổi tên") {
+            Text(item.name).font(.subheadline).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            TextField("Tên mới", text: $newName, axis: .vertical)
+                .lineLimit(2...4)
+                .padding(12).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            HStack(spacing: 12) {
+                Button("Hủy", role: .cancel) { renaming = nil }.buttonStyle(.bordered)
+                Button("Lưu") {
+                    let name = newName
+                    renaming = nil
+                    Task { await rename(item, to: name) }
+                }.buttonStyle(.borderedProminent)
+            }
         }
     }
 
@@ -782,7 +835,8 @@ struct LibraryView: View {
 
     private func rename(_ item: DAVEntry, to raw: String) async {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, ![".", ".."].contains(name), !name.contains("/"), !name.contains("\\") else {
+        guard !name.isEmpty, ![".", ".."].contains(name), !name.contains("/"), !name.contains("\\"),
+              !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
             message = "Tên tệp không hợp lệ."
             return
         }
@@ -867,4 +921,75 @@ private struct FileActivity: UIViewControllerRepresentable {
         UIActivityViewController(activityItems: [url], applicationActivities: nil)
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+
+private struct SyncProgressFrame: PreferenceKey {
+    static let defaultValue: CGRect = .null
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+}
+
+extension View {
+    func tranferGlassPage() -> some View {
+        scrollContentBackground(.hidden)
+            .background { TranferBackdrop() }
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar, .tabBar)
+    }
+}
+
+private struct TranferBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack {
+            (scheme == .dark ? Color(red: 0.05, green: 0.09, blue: 0.13) : Color(red: 0.92, green: 0.96, blue: 0.98))
+            RadialGradient(colors: [Color.teal.opacity(scheme == .dark ? 0.37 : 0.23), .clear],
+                           center: .topTrailing, startRadius: 12, endRadius: 360)
+            RadialGradient(colors: [Color.blue.opacity(scheme == .dark ? 0.25 : 0.18), .clear],
+                           center: .bottomLeading, startRadius: 10, endRadius: 380)
+        }.ignoresSafeArea()
+    }
+}
+
+struct GlassSurface: View {
+    var radius: CGFloat = 24
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        shape.fill(.regularMaterial)
+            .overlay {
+                shape.strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.66), .white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1
+                )
+            }
+            .shadow(color: .black.opacity(0.16), radius: 20, y: 10)
+    }
+}
+
+private struct GlassPopup<Content: View>: View {
+    let symbol: String
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.3).ignoresSafeArea()
+            VStack(spacing: 15) {
+                Image(systemName: symbol)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(.tint)
+                    .frame(width: 52, height: 52)
+                    .background(Color.accentColor.opacity(0.12), in: Circle())
+                    .accessibilityHidden(true)
+                Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                content
+            }
+            .padding(23)
+            .frame(maxWidth: 340)
+            .background { GlassSurface() }
+            .padding(.horizontal, 24)
+            .accessibilityAddTraits(.isModal)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 }

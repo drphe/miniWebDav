@@ -68,11 +68,11 @@ enum CameraUpload {
             throw failure("Hãy cho TranferIt quyền đọc thư viện ảnh để dùng Camera Upload.")
         }
 
-        let dav = try settings.client(account, wifiOnly: settings.cameraWiFi ?? true)
+        let dav = DAV(account, wifiOnly: settings.cameraWiFi ?? true)
         guard try await dav.syncShares().contains(settings.share) else {
             throw failure("Hãy chọn thư mục Sync khả dụng với máy chủ này.")
         }
-        let media = dav.baseURL.appendingPathComponent(settings.share, isDirectory: true)
+        let media = dav.account.url.appendingPathComponent(settings.share, isDirectory: true)
         let name = "Camera Upload"
         let destination = media.appendingPathComponent(name, isDirectory: true)
         if !(try await dav.list(media)).contains(where: { $0.name == name && $0.directory }) {

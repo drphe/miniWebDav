@@ -80,8 +80,13 @@ struct TransferView: View {
     let accounts: [Account]
     @StateObject private var receiver = PhoneReceiver()
     @Environment(\.scenePhase) private var phase
-    @State private var scanner = false
-    @State private var picker = false
+    @State private var panel: Panel?
+    @State private var chosen: [URL] = []
+
+    private enum Panel: String, Identifiable {
+        case scanner, files
+        var id: String { rawValue }
+    }
     @State private var link: TransferLink?
     @State private var sending: Task<Void, Never>?
     @State private var fraction = 0.0
@@ -90,18 +95,24 @@ struct TransferView: View {
     var body: some View {
         Form {
             Section {
-                Button { Task { await scan() } } label: {
-                    Label("Gửi", systemImage: "qrcode.viewfinder").font(.title3.bold())
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                HStack(spacing: 14) {
+                    Button { Task { await scan() } } label: {
+                        transferCard("Gửi", detail: "Quét QR trên PC", symbol: "arrow.up.right", color: .teal)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sending != nil)
+                    Button {
+                        if receiver.active { receiver.stop() } else { receiver.start() }
+                    } label: {
+                        transferCard(receiver.active ? "Dừng nhận" : "Nhận",
+                                     detail: receiver.active ? "Đang chờ tệp" : "Nhận qua Wi-Fi",
+                                     symbol: receiver.active ? "stop.fill" : "arrow.down.left", color: .blue)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(sending != nil)
-                Button {
-                    if receiver.active { receiver.stop() } else { receiver.start() }
-                } label: {
-                    Label(receiver.active ? "Dừng nhận" : "Nhận", systemImage: "arrow.down.to.line")
-                        .font(.title3.bold()).frame(maxWidth: .infinity, minHeight: 44)
-                }.buttonStyle(.bordered)
+                .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 12, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             if let link {
                 Section("Gửi tệp tới PC") {
@@ -109,7 +120,18 @@ struct TransferView: View {
                     if sending != nil {
                         ProgressView(value: fraction)
                         Button("Hủy gửi", role: .cancel) { sending?.cancel() }
-                    } else { Button("Chọn tệp và gửi") { picker = true } }
+                    } else {
+                        Button { panel = .files } label: { Label("Chọn tệp", systemImage: "folder") }
+                        if !chosen.isEmpty {
+                            ForEach(chosen, id: \.self) { file in
+                                Label(file.lastPathComponent, systemImage: "doc").lineLimit(2)
+                            }
+                            Button { send(chosen) } label: {
+                                Label("Gửi \(chosen.count) tệp", systemImage: "paperplane.fill")
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
                 }
             }
             if !receiver.status.isEmpty {
@@ -121,26 +143,31 @@ struct TransferView: View {
             }
             if !message.isEmpty { Text(message).font(.footnote) }
         }
+        .tranferGlassPage()
         .navigationTitle("Truyền tệp")
-        .sheet(isPresented: $scanner, onDismiss: { if link != nil { picker = true } }) {
-            NavigationStack {
-                QRScanner { value in
-                    do { link = try TransferLink(value); message = "" }
-                    catch { message = error.localizedDescription }
-                    scanner = false
-                } onError: { error in
-                    message = error
-                    scanner = false
+        .sheet(item: $panel) { shown in
+            switch shown {
+            case .scanner:
+                NavigationStack {
+                    QRScanner { value in
+                        do { link = try TransferLink(value); message = "" }
+                        catch { message = error.localizedDescription }
+                        panel = nil
+                    } onError: { error in
+                        message = error
+                        panel = nil
+                    }
+                    .navigationTitle("Quét mã nhận trên PC")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { Button("Hủy") { panel = nil } }
                 }
-                .navigationTitle("Quét mã nhận trên PC")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Hủy") { scanner = false } }
-            }
-        }
-        .fileImporter(isPresented: $picker, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let files): send(files)
-            case .failure(let error): message = error.localizedDescription
+            case .files:
+                TransferDocumentPicker { files in
+                    chosen = files
+                    panel = nil
+                } cancel: {
+                    panel = nil
+                }
             }
         }
         .alert(item: $receiver.prompt) { offer in
@@ -153,13 +180,31 @@ struct TransferView: View {
         .onDisappear { if receiver.active { receiver.stop() } }
     }
 
+    private func transferCard(_ title: String, detail: String, symbol: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: symbol)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(color)
+                .frame(width: 46, height: 46)
+                .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 15))
+            Text(title).font(.title3.bold()).foregroundStyle(.primary)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
+        .padding(16)
+        .background { GlassSurface(radius: 22) }
+        .contentShape(RoundedRectangle(cornerRadius: 22))
+    }
+
     private func scan() async {
         guard await AVCaptureDevice.requestAccess(for: .video) else {
             message = "Cho phép TranferIt dùng Camera trong Cài đặt iPhone để quét mã QR."
             return
         }
         link = nil
-        scanner = true
+        chosen = []
+        panel = .scanner
     }
 
     private func send(_ files: [URL]) {
@@ -177,11 +222,45 @@ struct TransferView: View {
                         message = "\(done)/\(count) tệp"
                     }
                 }
+                chosen = []
                 message = "Đã gửi \(files.count) tệp."
             } catch {
                 message = Task.isCancelled ? "Đã hủy gửi." : connectionMessage(error)
             }
         }
+    }
+}
+
+private struct TransferDocumentPicker: UIViewControllerRepresentable {
+    let picked: ([URL]) -> Void
+    let cancel: () -> Void
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = context.coordinator
+        picker.shouldShowFileExtensions = true
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(picked: picked, cancel: cancel) }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let picked: ([URL]) -> Void
+        let cancel: () -> Void
+
+        init(picked: @escaping ([URL]) -> Void, cancel: @escaping () -> Void) {
+            self.picked = picked
+            self.cancel = cancel
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            picked(urls)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { cancel() }
     }
 }
 
