@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 
-struct Account: Codable {
+struct Account: Codable, Identifiable {
     var url: URL
     var user: String
     var password: String
@@ -36,17 +36,20 @@ enum AccountStore {
          kSecAttrAccount as String: "current"]
     }
 
-    static func load() -> Account? {
+    static func load() -> [Account] {
         var search = query
         search[kSecReturnData as String] = true
         var result: CFTypeRef?
         guard SecItemCopyMatching(search as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(Account.self, from: data)
+              let data = result as? Data else { return [] }
+        let decoder = JSONDecoder()
+        if let accounts = try? decoder.decode([Account].self, from: data) { return accounts }
+        return (try? decoder.decode(Account.self, from: data)).map { [$0] } ?? []
     }
 
-    static func save(_ account: Account) throws {
-        let bytes = try JSONEncoder().encode(account)
+    static func save(_ accounts: [Account]) throws {
+        if accounts.isEmpty { try clear(); return }
+        let bytes = try JSONEncoder().encode(accounts)
         let changes = [kSecValueData as String: bytes]
         var status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
         if status == errSecItemNotFound {
@@ -58,7 +61,7 @@ enum AccountStore {
         guard status == errSecSuccess else { throw failure("Không lưu được tài khoản vào Keychain (\(status)).") }
     }
 
-    static func clear() throws {
+    private static func clear() throws {
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw failure("Không xóa được tài khoản khỏi Keychain (\(status)).")
@@ -73,10 +76,18 @@ func failure(_ message: String) -> NSError {
 private final class DAVSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     let home: URL
     let anchor: SecCertificate?
+    private let certificateDownload: Bool
 
     init(_ account: Account) {
         home = account.url
         anchor = account.certificate.flatMap { SecCertificateCreateWithData(nil, $0 as CFData) }
+        certificateDownload = false
+    }
+
+    init(certificateHost: URL) {
+        home = certificateHost
+        anchor = nil
+        certificateDownload = true
     }
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
@@ -84,8 +95,15 @@ private final class DAVSessionDelegate: NSObject, URLSessionTaskDelegate, @unche
         let space = challenge.protectionSpace
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               space.host.caseInsensitiveCompare(home.host ?? "") == .orderedSame,
-              space.port == (home.port ?? 443), let trust = space.serverTrust, let anchor
+              space.port == (home.port ?? 443), let trust = space.serverTrust
         else { completionHandler(.performDefaultHandling, nil); return }
+        // This session only fetches public certificate bytes, without account credentials.
+        // An explicit fingerprint confirmation is required before the CA is used for login.
+        if certificateDownload {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+            return
+        }
+        guard let anchor else { completionHandler(.performDefaultHandling, nil); return }
 
         // Require the authenticated server name/IP to match, even when using an imported CA.
         let policy = SecPolicyCreateSSL(true, space.host as CFString)
@@ -109,6 +127,45 @@ struct DAVEntry: Identifiable {
     let name: String
     let directory: Bool
     let etag: String?
+    let size: Int64?
+}
+
+struct SharedFolder: Decodable, Identifiable {
+    var id: String { name }
+    let name: String
+    let kind: String
+    let writable: Bool
+}
+
+struct LocalCertificate: Identifiable {
+    var id: String { fingerprint }
+    let host: URL
+    let data: Data
+    var fingerprint: String { SHA256.hash(data: data).map { String(format: "%02X", $0) }.joined() }
+
+    static func download(from host: URL) async throws -> Self {
+        guard host.scheme == "https" else { throw failure("Nhập địa chỉ HTTPS để tải chứng chỉ.") }
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCredentialStorage = nil
+        config.httpShouldSetCookies = false
+        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForResource = 15
+        let session = URLSession(configuration: config, delegate: DAVSessionDelegate(certificateHost: host), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let url = host.appendingPathComponent(".tranferit-trust").appendingPathComponent("TranferIt-Local-CA.cer")
+        let (stream, response) = try await session.bytes(from: url)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.mimeType == "application/x-x509-ca-cert" else {
+            throw failure("Máy chủ này chưa cung cấp CA nội bộ. Hãy kiểm tra địa chỉ LAN và bật Mã hóa dữ liệu trên Windows.")
+        }
+        var data = Data()
+        for try await byte in stream {
+            guard data.count < 65536 else { throw failure("Tệp chứng chỉ vượt giới hạn.") }
+            data.append(byte)
+        }
+        guard SecCertificateCreateWithData(nil, data as CFData) != nil else { throw failure("Chứng chỉ không hợp lệ.") }
+        return Self(host: host, data: data)
+    }
 }
 
 private final class DAVListing: NSObject, XMLParserDelegate {
@@ -116,6 +173,7 @@ private final class DAVListing: NSObject, XMLParserDelegate {
         var href = ""
         var isFolder = false
         var etag: String?
+        var size: Int64?
     }
 
     var resources: [Resource] = []
@@ -124,6 +182,7 @@ private final class DAVListing: NSObject, XMLParserDelegate {
     private var value = ""
     private var successfulProperties = false
     private var candidateETag: String?
+    private var candidateSize: Int64?
     private var candidateFolder = false
     private var readingProperties = false
     var multistatus = false
@@ -138,9 +197,11 @@ private final class DAVListing: NSObject, XMLParserDelegate {
             readingProperties = true
             successfulProperties = false
             candidateETag = nil
+            candidateSize = nil
             candidateFolder = false
         case "collection" where readingProperties: candidateFolder = true
-        case "href" where !readingProperties, "getetag" where readingProperties, "status" where readingProperties:
+        case "href" where !readingProperties, "getetag" where readingProperties,
+             "getcontentlength" where readingProperties, "status" where readingProperties:
             field = elementName
             value = ""
         default: break
@@ -158,6 +219,7 @@ private final class DAVListing: NSObject, XMLParserDelegate {
             switch field {
             case "href": resource?.href = text
             case "getetag": candidateETag = text
+            case "getcontentlength": candidateSize = Int64(text).flatMap { $0 >= 0 ? $0 : nil }
             case "status": successfulProperties = text.split(separator: " ").dropFirst().first == "200"
             default: break
             }
@@ -167,6 +229,7 @@ private final class DAVListing: NSObject, XMLParserDelegate {
             if successfulProperties {
                 if candidateFolder { resource?.isFolder = true }
                 if let candidateETag { resource?.etag = candidateETag }
+                if let candidateSize { resource?.size = candidateSize }
             }
             readingProperties = false
         }
@@ -181,12 +244,14 @@ final class DAV {
     let account: Account
     private let session: URLSession
 
-    init(_ account: Account) {
+    init(_ account: Account, wifiOnly: Bool = false) {
         self.account = account
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCredentialStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 20
+        configuration.allowsCellularAccess = !wifiOnly
+        configuration.allowsExpensiveNetworkAccess = !wifiOnly
         session = URLSession(configuration: configuration, delegate: DAVSessionDelegate(account), delegateQueue: nil)
     }
 
@@ -224,11 +289,19 @@ final class DAV {
         }
     }
 
+    func sharedFolders() async throws -> [SharedFolder] {
+        let url = account.url.appendingPathComponent(".tranferit-shares", isDirectory: true)
+        let (data, response) = try await session.data(for: request(url, "GET"))
+        if (response as? HTTPURLResponse)?.statusCode == 404 { return [] }
+        _ = try checked(response)
+        return try JSONDecoder().decode([SharedFolder].self, from: data)
+    }
+
     func list(_ folder: URL) async throws -> [DAVEntry] {
         var query = request(folder, "PROPFIND")
         query.setValue("1", forHTTPHeaderField: "Depth")
         query.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        query.httpBody = Data("<d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/><d:getetag/></d:prop></d:propfind>".utf8)
+        query.httpBody = Data("<d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/><d:getetag/><d:getcontentlength/></d:prop></d:propfind>".utf8)
         let (data, response) = try await session.data(for: query)
         _ = try checked(response, accepts: 207..<208)
         let listing = DAVListing()
@@ -254,7 +327,7 @@ final class DAV {
                   !name.contains("/"), !name.contains("\\"), !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
             else { continue }
             entries.append(DAVEntry(url: folder.appendingPathComponent(name, isDirectory: resource.isFolder),
-                                    name: name, directory: resource.isFolder, etag: resource.etag))
+                                    name: name, directory: resource.isFolder, etag: resource.etag, size: resource.size))
         }
         return entries.sorted {
             if $0.directory != $1.directory { return $0.directory }
@@ -286,5 +359,34 @@ final class DAV {
     func makeFolder(_ url: URL) async throws {
         let (_, response) = try await session.data(for: request(url, "MKCOL"))
         _ = try checked(response)
+    }
+
+    func remove(_ item: DAVEntry) async throws {
+        var operation = request(item.url, "DELETE")
+        if let tag = item.etag { operation.setValue(tag, forHTTPHeaderField: "If-Match") }
+        let (_, response) = try await session.data(for: operation)
+        _ = try checked(response)
+    }
+
+    func move(_ item: DAVEntry, to target: URL) async throws {
+        var operation = request(item.url, "MOVE")
+        operation.setValue(target.absoluteString, forHTTPHeaderField: "Destination")
+        operation.setValue("F", forHTTPHeaderField: "Overwrite")
+        if let tag = item.etag { operation.setValue(tag, forHTTPHeaderField: "If-Match") }
+        let (_, response) = try await session.data(for: operation)
+        _ = try checked(response)
+    }
+
+    func directorySize(_ root: URL) async throws -> Int64 {
+        var total: Int64 = 0
+        var pending = [root]
+        while let directory = pending.popLast() {
+            try Task.checkCancellation()
+            for entry in try await list(directory) {
+                if entry.directory { pending.append(entry.url) }
+                else if let size = entry.size { total = total.addingReportingOverflow(size).overflow ? Int64.max : total + size }
+            }
+        }
+        return total
     }
 }

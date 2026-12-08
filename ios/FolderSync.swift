@@ -17,10 +17,21 @@ enum SyncDirection: String, CaseIterable, Codable, Identifiable {
     var receives: Bool { self != .upload }
 }
 
+enum SyncArea: String, CaseIterable, Identifiable {
+    case document = "Document", media = "Media"
+    var id: String { rawValue }
+}
+
 struct SyncSettings: Codable, Equatable {
     var share = ""
     var direction: SyncDirection = .both
     var automatic = false
+    var documents: Bool? = true
+    var media: Bool? = true
+    var cameraAuto: Bool? = false
+    var cameraVideo: Bool? = false
+    var cameraWiFi: Bool? = true
+    var cameraBackground: Bool? = false
 
     static func load(_ account: Account) -> Self {
         guard let data = UserDefaults.standard.data(forKey: "sync." + account.id) else { return .init() }
@@ -70,15 +81,33 @@ enum FolderSync {
         guard !name.isEmpty, try await dav.syncShares().contains(name) else {
             throw failure("Thư mục Sync chưa được chia sẻ trên máy chủ LAN.")
         }
+        let localBase = localFolder(dav.account, name)
+        try localDirectory(localBase)
+        for area in SyncArea.allCases { try localDirectory(localBase.appendingPathComponent(area.rawValue, isDirectory: true)) }
+        var total = SyncResult()
+        for area in SyncArea.allCases {
+            let enabled = area == .document ? settings.documents : settings.media
+            guard enabled ?? true else { continue }
+            let result = try await syncArea(dav, settings, area)
+            total.uploaded += result.uploaded
+            total.downloaded += result.downloaded
+            total.conflicts.append(contentsOf: result.conflicts.map { area.rawValue + "/" + $0 })
+        }
+        return total
+    }
+
+    private static func syncArea(_ dav: DAV, _ settings: SyncSettings, _ area: SyncArea) async throws -> SyncResult {
+        let name = settings.share
         let files = FileManager.default
         let remoteRoot = dav.account.url.appendingPathComponent(name, isDirectory: true)
-        let localRoot = localFolder(dav.account, name)
+            .appendingPathComponent(area.rawValue, isDirectory: true)
+        let localRoot = localFolder(dav.account, name).appendingPathComponent(area.rawValue, isDirectory: true)
         try localDirectory(localRoot)
         let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Sync", isDirectory: true)
             .appendingPathComponent(dav.account.id, isDirectory: true)
         try files.createDirectory(at: support, withIntermediateDirectories: true)
-        let manifest = support.appendingPathComponent(name + ".json")
+        let manifest = support.appendingPathComponent(name + "-" + area.rawValue + ".json")
         let previous = (try? Data(contentsOf: manifest)).flatMap {
             try? JSONDecoder().decode([String: Version].self, from: $0)
         } ?? [:]

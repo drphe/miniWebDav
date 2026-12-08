@@ -1,0 +1,161 @@
+import CryptoKit
+import Foundation
+import Network
+import Photos
+
+enum StorageTools {
+    static var cache: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("TranferItPreviews", isDirectory: true)
+    }
+
+    static func size(of folder: URL) -> Int64 {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+        guard let entries = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys)) else { return 0 }
+        var total: Int64 = 0
+        for case let entry as URL in entries {
+            guard let values = try? entry.resourceValues(forKeys: keys) else { continue }
+            if values.isSymbolicLink == true { entries.skipDescendants(); continue }
+            if values.isRegularFile == true {
+                total += Int64(values.fileSize ?? 0)
+            }
+        }
+        return total
+    }
+
+    static func display(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+
+    static func cachedFile(_ dav: DAV, _ item: DAVEntry) async throws -> URL {
+        let identity = dav.account.id + item.url.absoluteString + (item.etag ?? UUID().uuidString)
+        let key = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+        let files = FileManager.default
+        let directory = cache.appendingPathComponent(key, isDirectory: true)
+        let destination = directory.appendingPathComponent(item.name)
+        if files.fileExists(atPath: destination.path) { return destination }
+
+        let temporary = try await dav.download(item.url, etag: item.etag.flatMap { $0.hasPrefix("W/") ? nil : $0 })
+        defer { try? files.removeItem(at: temporary) }
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        do { try files.moveItem(at: temporary, to: destination) }
+        catch { if !files.fileExists(atPath: destination.path) { throw error } }
+        return destination
+    }
+
+    static func clearCache() throws {
+        let files = FileManager.default
+        if files.fileExists(atPath: cache.path) { try files.removeItem(at: cache) }
+    }
+}
+
+enum CameraUpload {
+    struct Report {
+        var uploaded = 0
+        var skipped = 0
+
+        var message: String {
+            skipped == 0 ? "Camera Upload: đã tải \(uploaded) mục." :
+                "Camera Upload: đã tải \(uploaded) mục, \(skipped) mục chưa có sẵn trên thiết bị."
+        }
+    }
+
+    static func run(_ account: Account, _ settings: SyncSettings, background: Bool) async throws -> Report {
+        if settings.cameraWiFi ?? true, !(await onWiFi()) {
+            throw failure("Camera Upload đang đợi Wi-Fi.")
+        }
+        let authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard authorization == .authorized || authorization == .limited else {
+            throw failure("Hãy cho TranferIt quyền đọc thư viện ảnh để dùng Camera Upload.")
+        }
+
+        let dav = DAV(account, wifiOnly: settings.cameraWiFi ?? true)
+        guard try await dav.syncShares().contains(settings.share) else {
+            throw failure("Hãy chọn thư mục Sync đang chia sẻ qua LAN.")
+        }
+        let media = account.url.appendingPathComponent(settings.share, isDirectory: true)
+            .appendingPathComponent(SyncArea.media.rawValue, isDirectory: true)
+        let name = "Camera Uploads"
+        let destination = media.appendingPathComponent(name, isDirectory: true)
+        if !(try await dav.list(media)).contains(where: { $0.name == name && $0.directory }) {
+            try await dav.makeFolder(destination)
+        }
+        var remoteNames = Set(try await dav.list(destination).map(\.name))
+        let files = FileManager.default
+        let state = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("CameraUpload", isDirectory: true).appendingPathComponent(account.id, isDirectory: true)
+        try files.createDirectory(at: state, withIntermediateDirectories: true)
+        let manifest = state.appendingPathComponent(settings.share + ".json")
+        var sent = (try? Data(contentsOf: manifest)).flatMap { try? JSONDecoder().decode(Set<String>.self, from: $0) } ?? []
+
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        let assets = PHAsset.fetchAssets(with: options)
+        var report = Report()
+        let budget = background ? 8 : Int.max
+        for index in 0..<assets.count {
+            try Task.checkCancellation()
+            let asset = assets.object(at: index)
+            guard asset.mediaType == .image || (settings.cameraVideo == true && asset.mediaType == .video),
+                  !sent.contains(asset.localIdentifier) else { continue }
+            let choices = PHAssetResource.assetResources(for: asset)
+            let resource = choices.first {
+                asset.mediaType == .image ? $0.type == .photo : $0.type == .video
+            } ?? choices.first {
+                asset.mediaType == .image ? $0.type == .fullSizePhoto : $0.type == .fullSizeVideo
+            }
+            guard let resource else { report.skipped += 1; continue }
+            let source = URL(fileURLWithPath: resource.originalFilename)
+            let fileName = safeName(source, id: asset.localIdentifier)
+            if !remoteNames.contains(fileName) {
+                let local = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                defer { try? files.removeItem(at: local) }
+                do {
+                    try await export(resource, to: local, allowCloud: settings.cameraWiFi == false)
+                } catch {
+                    report.skipped += 1
+                    if report.uploaded + report.skipped >= budget { break }
+                    continue
+                }
+                try Task.checkCancellation()
+                _ = try await dav.upload(local, to: destination.appendingPathComponent(fileName))
+                remoteNames.insert(fileName)
+                report.uploaded += 1
+            }
+            sent.insert(asset.localIdentifier)
+            try JSONEncoder().encode(sent).write(to: manifest, options: .atomic)
+            if report.uploaded + report.skipped >= budget { break }
+        }
+        return report
+    }
+
+    private static func safeName(_ source: URL, id: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        let stem = source.deletingPathExtension().lastPathComponent.unicodeScalars
+            .map { allowed.contains($0) ? String($0) : "_" }.joined()
+        let ext = source.pathExtension.unicodeScalars.filter { allowed.contains($0) }.map(String.init).joined()
+        let suffix = SHA256.hash(data: Data(id.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        return "\(String(stem.prefix(60)))-\(suffix)" + (ext.isEmpty ? "" : "." + ext)
+    }
+
+    private static func export(_ resource: PHAssetResource, to url: URL, allowCloud: Bool) async throws {
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = allowCloud
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options) {
+                if let error = $0 { continuation.resume(throwing: error) }
+                else { continuation.resume() }
+            }
+        }
+    }
+
+    private static func onWiFi() async -> Bool {
+        await withCheckedContinuation { continuation in
+            let monitor = NWPathMonitor(requiredInterfaceType: .wifi)
+            monitor.pathUpdateHandler = { path in
+                monitor.cancel()
+                monitor.pathUpdateHandler = nil
+                continuation.resume(returning: path.status == .satisfied)
+            }
+            monitor.start(queue: DispatchQueue(label: "app.tranferit.wifi"))
+        }
+    }
+}
