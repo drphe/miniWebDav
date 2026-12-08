@@ -90,4 +90,3 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         assert Fixture.uploads == 1 and Fixture.files["a.txt"][0] == b"locally edit"
     finally:
         server.shutdown()
-PY

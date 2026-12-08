@@ -200,7 +200,10 @@ final class AppModel: ObservableObject {
             status = ""
             return
         }
-        Task { await sync(folders: request.folders, camera: request.camera) }
+        Task {
+            guard request.accountID == account?.id, request.settings == settings else { return }
+            await sync(folders: request.folders, camera: request.camera)
+        }
     }
 
     private func finishSync(_ id: UUID) {

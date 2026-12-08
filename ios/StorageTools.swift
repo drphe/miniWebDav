@@ -34,6 +34,7 @@ enum StorageTools {
         let destination = directory.appendingPathComponent(item.name)
         if files.fileExists(atPath: destination.path) { return destination }
 
+        try Task.checkCancellation()
         await willDownload()
         try Task.checkCancellation()
         let temporary = try await dav.download(item.url, etag: item.etag.flatMap { $0.hasPrefix("W/") ? nil : $0 }, progress: progress)
