@@ -117,7 +117,8 @@ final class DAVSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
         completionHandler(answer.0, answer.1)
     }
 
-    func challengeResponse(_ challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+    func challengeResponse(_ challenge: URLAuthenticationChallenge,
+                           evaluateSystemTrust: Bool = false) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               space.host.caseInsensitiveCompare(home.host ?? "") == .orderedSame,
@@ -125,7 +126,11 @@ final class DAVSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
         else { return (.performDefaultHandling, nil) }
         // Only certificate setup can fetch public CA bytes before fingerprint confirmation.
         if certificateDownload { return (.useCredential, URLCredential(trust: trust)) }
-        if anchors.isEmpty { return (.performDefaultHandling, nil) }
+        if anchors.isEmpty {
+            guard evaluateSystemTrust else { return (.performDefaultHandling, nil) }
+            return SecTrustEvaluateWithError(trust, nil)
+                ? (.useCredential, URLCredential(trust: trust)) : (.rejectProtectionSpace, nil)
+        }
         if allowSystemTrust, SecTrustEvaluateWithError(trust, nil) {
             return (.useCredential, URLCredential(trust: trust))
         }

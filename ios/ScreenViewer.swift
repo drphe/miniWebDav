@@ -230,8 +230,7 @@ private struct ScreenCertificateSetup: View {
     @State private var setupPort = ""
     @State private var candidate: LocalCertificate?
     @State private var error: String?
-    @State private var request: UUID?
-    @State private var started = false
+    @State private var request: UUID? = UUID()
 
     var body: some View {
         NavigationStack {
@@ -254,13 +253,10 @@ private struct ScreenCertificateSetup: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Hủy") { dismiss() } } }
         }
-        .onAppear {
-            if !started { started = true; request = UUID() }
-        }
         .task(id: request) {
-            guard request != nil else { return }
+            guard let id = request else { return }
             error = nil
-            defer { request = nil }
+            defer { if request == id { request = nil } }
             do {
                 let port = try LocalCertificate.setupPort(setupPort)
                 let certificate = try await LocalCertificate.download(from: host, setupPort: port)
@@ -379,7 +375,7 @@ private struct ScreenWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
                      completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-            let answer = trust.challengeResponse(challenge)
+            let answer = trust.challengeResponse(challenge, evaluateSystemTrust: true)
             if answer.0 == .rejectProtectionSpace {
                 trustRejected = true
                 completionHandler(.cancelAuthenticationChallenge, nil)
