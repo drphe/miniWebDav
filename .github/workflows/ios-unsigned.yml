@@ -13,17 +13,12 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Check Xcode
         run: xcodebuild -version
-      - name: Set up CocoaPods
-        run: |
-          if ! command -v pod >/dev/null; then
-            brew install cocoapods
-          fi
       - name: Build device app and package unsigned IPA
         run: ci/build-unsigned-ipa.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: TranferIt-unsigned
           path: build/TranferIt-unsigned.ipa

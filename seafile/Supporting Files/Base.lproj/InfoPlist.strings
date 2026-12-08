@@ -1,5 +1,0 @@
-/* Localized versions of Info.plist keys */
-
-CFBundleDisplayName = "TranferIt";
-
-"NSLocalNetworkUsageDescription" = "Seafile needs to access servers on the local network.";

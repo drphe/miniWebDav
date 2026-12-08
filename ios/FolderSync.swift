@@ -1,0 +1,262 @@
+import CryptoKit
+import Foundation
+
+enum SyncDirection: String, CaseIterable, Codable, Identifiable {
+    case both, upload, download
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .both: return "Hai chiều"
+        case .upload: return "iPhone → máy tính"
+        case .download: return "Máy tính → iPhone"
+        }
+    }
+
+    var sends: Bool { self != .download }
+    var receives: Bool { self != .upload }
+}
+
+struct SyncSettings: Codable, Equatable {
+    var share = ""
+    var direction: SyncDirection = .both
+    var automatic = false
+
+    static func load(_ account: Account) -> Self {
+        guard let data = UserDefaults.standard.data(forKey: "sync." + account.id) else { return .init() }
+        return (try? JSONDecoder().decode(Self.self, from: data)) ?? .init()
+    }
+
+    func save(_ account: Account) {
+        if let data = try? JSONEncoder().encode(self) {
+            UserDefaults.standard.set(data, forKey: "sync." + account.id)
+        }
+    }
+}
+
+struct SyncResult {
+    var uploaded = 0
+    var downloaded = 0
+    var conflicts: [String] = []
+
+    var summary: String {
+        var message = "Đã gửi \(uploaded), đã nhận \(downloaded) tệp."
+        if !conflicts.isEmpty {
+            message += " Giữ nguyên \(conflicts.count) mục xung đột: " + conflicts.prefix(3).joined(separator: ", ") + "."
+        }
+        return message
+    }
+}
+
+enum FolderSync {
+    private struct Version: Codable {
+        let digest: String
+        let etag: String
+    }
+
+    private struct LocalEntry {
+        let url: URL
+        let directory: Bool
+    }
+
+    static func localFolder(_ account: Account, _ share: String) -> URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Sync-" + String(account.id.prefix(8)), isDirectory: true)
+            .appendingPathComponent(share, isDirectory: true)
+    }
+
+    static func start(_ dav: DAV, _ settings: SyncSettings) async throws -> SyncResult {
+        let name = settings.share
+        guard !name.isEmpty, try await dav.syncShares().contains(name) else {
+            throw failure("Thư mục Sync chưa được chia sẻ trên máy chủ LAN.")
+        }
+        let files = FileManager.default
+        let remoteRoot = dav.account.url.appendingPathComponent(name, isDirectory: true)
+        let localRoot = localFolder(dav.account, name)
+        try localDirectory(localRoot)
+        let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Sync", isDirectory: true)
+            .appendingPathComponent(dav.account.id, isDirectory: true)
+        try files.createDirectory(at: support, withIntermediateDirectories: true)
+        let manifest = support.appendingPathComponent(name + ".json")
+        let previous = (try? Data(contentsOf: manifest)).flatMap {
+            try? JSONDecoder().decode([String: Version].self, from: $0)
+        } ?? [:]
+        var next = previous
+        let local = try scanLocal(localRoot)
+        let remote = try await scanRemote(dav, remoteRoot)
+        let paths = Set(local.keys).union(remote.keys).sorted()
+        let collisions = Dictionary(grouping: paths) { $0.precomposedStringWithCanonicalMapping.lowercased() }
+            .values.filter { $0.count > 1 }.flatMap { $0 }
+        var blocked = Set(collisions)
+        var result = SyncResult(conflicts: collisions.sorted())
+
+        for path in paths {
+            try Task.checkCancellation()
+            if blocked.contains(path) { continue }
+            let components = path.split(separator: "/")
+            if (1..<components.count).contains(where: { blocked.contains(components.prefix($0).joined(separator: "/")) }) {
+                continue
+            }
+            let phone = local[path]
+            let pc = remote[path]
+            if let phone, let pc, phone.directory != pc.directory {
+                blocked.insert(path)
+                result.conflicts.append(path)
+                continue
+            }
+            if phone?.directory == true || pc?.directory == true {
+                if phone != nil, pc == nil, settings.direction.sends {
+                    try await dav.makeFolder(remoteRoot.appendingPathComponent(path, isDirectory: true))
+                }
+                if pc != nil, phone == nil, settings.direction.receives {
+                    try localDirectory(localRoot.appendingPathComponent(path, isDirectory: true))
+                }
+                continue
+            }
+            let phoneURL = localRoot.appendingPathComponent(path)
+            let pcURL = remoteRoot.appendingPathComponent(path)
+            let digest = try phone.map { try hash($0.url) }
+
+            switch (digest, pc) {
+            case let (digest?, nil) where settings.direction.sends:
+                if let version = try await send(dav, from: phoneURL, to: pcURL, matching: digest, etag: nil) {
+                    next[path] = version
+                }
+                result.uploaded += 1
+
+            case let (nil, pc?) where settings.direction.receives:
+                if let version = try await receive(dav, from: pc, to: phoneURL, replacing: nil) {
+                    next[path] = version
+                }
+                result.downloaded += 1
+
+            case let (digest?, pc?):
+                if let baseline = previous[path], let etag = pc.etag, !etag.hasPrefix("W/") {
+                    if baseline.digest == digest && baseline.etag == etag { continue }
+                    if baseline.etag == etag, settings.direction.sends {
+                        if let version = try await send(dav, from: phoneURL, to: pcURL, matching: digest, etag: etag) {
+                            next[path] = version
+                        }
+                        result.uploaded += 1
+                        continue
+                    }
+                    if baseline.digest == digest, settings.direction.receives {
+                        if let version = try await receive(dav, from: pc, to: phoneURL, replacing: digest) {
+                            next[path] = version
+                        }
+                        result.downloaded += 1
+                        continue
+                    }
+                }
+                // First pairing and concurrent edits retain both originals. Equal contents establish a baseline.
+                let copy = try await dav.download(pc.url, etag: pc.etag.flatMap(strongETag))
+                defer { try? files.removeItem(at: copy) }
+                if try hash(copy) == digest {
+                    if let etag = pc.etag.flatMap(strongETag) { next[path] = Version(digest: digest, etag: etag) }
+                } else {
+                    result.conflicts.append(path)
+                }
+
+            default: break
+            }
+        }
+        next = next.filter { local[$0.key] != nil || remote[$0.key] != nil }
+        try JSONEncoder().encode(next).write(to: manifest, options: .atomic)
+        return result
+    }
+
+    private static func scanLocal(_ root: URL) throws -> [String: LocalEntry] {
+        let files = FileManager.default
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+        var result: [String: LocalEntry] = [:]
+        var pending: [(URL, String)] = [(root, "")]
+        while let (folder, prefix) = pending.popLast() {
+            try Task.checkCancellation()
+            for url in try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles) {
+                let info = try url.resourceValues(forKeys: keys)
+                guard info.isSymbolicLink != true, info.isDirectory == true || info.isRegularFile == true,
+                      !url.lastPathComponent.contains("\\") else { continue }
+                let path = prefix + url.lastPathComponent
+                result[path] = LocalEntry(url: url, directory: info.isDirectory == true)
+                if info.isDirectory == true { pending.append((url, path + "/")) }
+            }
+        }
+        return result
+    }
+
+    private static func scanRemote(_ dav: DAV, _ root: URL) async throws -> [String: DAVEntry] {
+        var result: [String: DAVEntry] = [:]
+        var pending: [(URL, String)] = [(root, "")]
+        while let (folder, prefix) = pending.popLast() {
+            try Task.checkCancellation()
+            for entry in try await dav.list(folder) where !entry.name.hasPrefix(".") {
+                let path = prefix + entry.name
+                result[path] = entry
+                if entry.directory { pending.append((entry.url, path + "/")) }
+            }
+        }
+        return result
+    }
+
+    private static func localDirectory(_ url: URL) throws {
+        let files = FileManager.default
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        // Reject folder links and non-directory nodes before touching local files.
+        for component in [url.deletingLastPathComponent(), url] {
+            if let info = try? component.resourceValues(forKeys: keys) {
+                guard info.isSymbolicLink != true, info.isDirectory == true else {
+                    throw failure("Đường dẫn đồng bộ không phải thư mục bình thường: \(component.lastPathComponent).")
+                }
+            }
+        }
+        try files.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+
+    private static func strongETag(_ value: String) -> String? {
+        value.hasPrefix("\"") && value.hasSuffix("\"") ? value : nil
+    }
+
+    private static func hash(_ url: URL) throws -> String {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else {
+            throw failure("Không thể đồng bộ liên kết hoặc tệp đặc biệt.")
+        }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var hash = SHA256()
+        while let chunk = try file.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+            try Task.checkCancellation()
+            hash.update(data: chunk)
+        }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func send(_ dav: DAV, from local: URL, to remote: URL, matching digest: String,
+                             etag: String?) async throws -> Version? {
+        let files = FileManager.default
+        let snapshot = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.copyItem(at: local, to: snapshot)
+        defer { try? files.removeItem(at: snapshot) }
+        guard try hash(snapshot) == digest else { throw failure("Tệp iPhone vừa thay đổi: " + local.lastPathComponent) }
+        let savedTag = try await dav.upload(snapshot, to: remote, etag: etag).flatMap(strongETag)
+        return savedTag.map { Version(digest: digest, etag: $0) }
+    }
+
+    private static func receive(_ dav: DAV, from remote: DAVEntry, to local: URL,
+                                replacing expected: String?) async throws -> Version? {
+        let files = FileManager.default
+        let tag = remote.etag.flatMap(strongETag)
+        let temp = try await dav.download(remote.url, etag: tag)
+        defer { try? files.removeItem(at: temp) }
+        let digest = try hash(temp)
+        try localDirectory(local.deletingLastPathComponent())
+        if let expected {
+            guard try hash(local) == expected else { throw failure("Tệp iPhone vừa thay đổi: " + local.lastPathComponent) }
+            _ = try files.replaceItemAt(local, withItemAt: temp)
+        } else {
+            try files.moveItem(at: temp, to: local)
+        }
+        return tag.map { Version(digest: digest, etag: $0) }
+    }
+}
