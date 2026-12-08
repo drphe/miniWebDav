@@ -76,6 +76,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var locked = false
     private var authenticating = false
     private var job: Task<[String], Never>?
+    private var jobID: UUID?
     @Published var progressLabel = ""
     @Published var completed = 0
     @Published var total: Int?
@@ -152,11 +153,17 @@ final class AppModel: ObservableObject {
     }
 
     func stopSync() async {
-        let running = job
-        running?.cancel()
-        _ = await running?.value
-        // Give the owner of the task an opportunity to clear its state before switching.
-        while syncing { await Task.yield() }
+        guard let running = job, let id = jobID else { return }
+        running.cancel()
+        _ = await running.value
+        if jobID == id { finishSync(id); status = "Đã dừng đồng bộ." }
+    }
+
+    private func finishSync(_ id: UUID) {
+        guard jobID == id else { return }
+        jobID = nil
+        job = nil
+        syncing = false
     }
 
     func sync(folders: Bool, camera: Bool, background: Bool = false) async {
@@ -166,7 +173,9 @@ final class AppModel: ObservableObject {
         progressLabel = "Đang chuẩn bị…"
         completed = 0
         total = nil
-        defer { syncing = false; job = nil }
+        let id = UUID()
+        jobID = id
+        defer { finishSync(id) }
         let progress: FolderSync.Progress = { [weak self] label, done, total in
             await self?.updateProgress(label, done, total)
         }
@@ -184,6 +193,7 @@ final class AppModel: ObservableObject {
         }
         job = running
         let messages = await withTaskCancellationHandler { await running.value } onCancel: { running.cancel() }
+        guard jobID == id else { return }
         if running.isCancelled { status = "Đã dừng đồng bộ." }
         else if !messages.isEmpty { status = messages.joined(separator: "\n") }
     }
@@ -331,6 +341,7 @@ struct SyncView: View {
     @State private var shares: [String] = []
     @State private var message = ""
     @State private var sizes: [SyncArea: String] = [:]
+    @State private var tunnelDraft = ""
 
     var body: some View {
         Form {
@@ -351,12 +362,10 @@ struct SyncView: View {
             Section("Kết nối đồng bộ") {
                 Toggle("Dùng Cloudflare cho máy chủ này", isOn: option(\.useTunnel, false))
                 if model.settings.useTunnel == true {
-                    TextField("https://ten.trycloudflare.com", text: Binding(
-                        get: { model.settings.tunnelAddress ?? "" },
-                        set: { model.settings.tunnelAddress = $0 }
-                    ))
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    Button("Tìm thư mục Sync") { Task { await load() } }
+                    TextField("https://ten.trycloudflare.com", text: $tunnelDraft)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    Button("Áp dụng URL Cloudflare") { Task { await applyTunnel() } }
+                        .disabled(tunnelDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Text("Dùng cùng tài khoản và thư mục Document khi đổi giữa LAN và Cloudflare.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -407,7 +416,7 @@ struct SyncView: View {
         .toolbar {
             Button { Task { await load() } } label: { Label("Làm mới", systemImage: "arrow.clockwise") }
         }
-        .task { await load() }
+        .task { tunnelDraft = model.settings.tunnelAddress ?? ""; await load() }
         .onChange(of: model.settings) { _ in model.updateSettings() }
         .onChange(of: model.settings.share) { _ in sizes = [:] }
         .onChange(of: model.settings.useTunnel) { _ in shares = []; Task { await load() } }
@@ -432,6 +441,15 @@ struct SyncView: View {
         do {
             shares = try await model.settings.client(account).syncShares()
             message = shares.isEmpty ? "Hãy chia sẻ thư mục loại Sync. Nếu dùng địa chỉ Cloudflare, bật Cho phép đồng bộ Sync qua Cloudflare trên Windows." : ""
+        } catch { message = connectionMessage(error) }
+    }
+
+    private func applyTunnel() async {
+        do {
+            let endpoint = try Account.endpoint(tunnelDraft)
+            guard endpoint.scheme == "https" else { throw failure("Địa chỉ Cloudflare phải dùng HTTPS.") }
+            model.settings.tunnelAddress = endpoint.absoluteString
+            await load()
         } catch { message = connectionMessage(error) }
     }
 
