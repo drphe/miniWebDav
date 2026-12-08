@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.2.0</string>
+	<string>1.3.0</string>
 	<key>CFBundleVersion</key>
-	<string>3</string>
+	<string>4</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchScreen</key>
@@ -65,5 +65,11 @@
 	<string>Mở khóa ứng dụng TranferIt.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Chọn và tự động tải ảnh, video lên máy chủ TranferIt của bạn.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Quét mã QR để gửi tệp tới TranferIt trên máy tính.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_tranferit-recv._tcp</string>
+	</array>
 </dict>
 </plist>

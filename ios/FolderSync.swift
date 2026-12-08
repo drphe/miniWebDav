@@ -18,7 +18,7 @@ enum SyncDirection: String, CaseIterable, Codable, Identifiable {
 }
 
 enum SyncArea: String, CaseIterable, Identifiable {
-    case document = "Document", media = "Media"
+    case document = "Document"
     var id: String { rawValue }
 }
 
@@ -27,7 +27,6 @@ struct SyncSettings: Codable, Equatable {
     var direction: SyncDirection = .both
     var automatic = false
     var documents: Bool? = true
-    var media: Bool? = true
     var cameraAuto: Bool? = false
     var cameraVideo: Bool? = false
     var cameraWiFi: Bool? = true
@@ -70,44 +69,43 @@ enum FolderSync {
         let directory: Bool
     }
 
+    static let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    static let inbox = documents.appendingPathComponent("TranferIt", isDirectory: true)
+    private static let inboxOwner = "syncInboxOwner"
+
+    static func prepareInbox() throws { try localDirectory(inbox) }
+
     static func localFolder(_ account: Account, _ share: String) -> URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Sync-" + String(account.id.prefix(8)), isDirectory: true)
+        let key = account.id + "/" + share
+        let owner = UserDefaults.standard.string(forKey: inboxOwner)
+        if owner == nil || owner == key { return inbox }
+        return documents.appendingPathComponent("Sync-" + String(account.id.prefix(8)), isDirectory: true)
             .appendingPathComponent(share, isDirectory: true)
+            .appendingPathComponent("Document", isDirectory: true)
     }
 
-    static func start(_ dav: DAV, _ settings: SyncSettings) async throws -> SyncResult {
+    typealias Progress = @Sendable (String, Int, Int?) async -> Void
+
+    static func start(_ dav: DAV, _ settings: SyncSettings, progress: Progress) async throws -> SyncResult {
         let name = settings.share
+        await progress("Đang quét thư mục Document…", 0, nil)
         guard !name.isEmpty, try await dav.syncShares().contains(name) else {
-            throw failure("Thư mục Sync chưa được chia sẻ trên máy chủ LAN.")
+            throw failure("Thư mục Sync chưa khả dụng với địa chỉ máy chủ này.")
         }
-        let localBase = localFolder(dav.account, name)
-        try localDirectory(localBase)
-        for area in SyncArea.allCases { try localDirectory(localBase.appendingPathComponent(area.rawValue, isDirectory: true)) }
-        var total = SyncResult()
-        for area in SyncArea.allCases {
-            let enabled = area == .document ? settings.documents : settings.media
-            guard enabled ?? true else { continue }
-            let result = try await syncArea(dav, settings, area)
-            total.uploaded += result.uploaded
-            total.downloaded += result.downloaded
-            total.conflicts.append(contentsOf: result.conflicts.map { area.rawValue + "/" + $0 })
-        }
-        return total
-    }
-
-    private static func syncArea(_ dav: DAV, _ settings: SyncSettings, _ area: SyncArea) async throws -> SyncResult {
-        let name = settings.share
+        guard settings.documents ?? true else { return SyncResult() }
         let files = FileManager.default
         let remoteRoot = dav.account.url.appendingPathComponent(name, isDirectory: true)
-            .appendingPathComponent(area.rawValue, isDirectory: true)
-        let localRoot = localFolder(dav.account, name).appendingPathComponent(area.rawValue, isDirectory: true)
+            .appendingPathComponent("Document", isDirectory: true)
+        let localRoot = localFolder(dav.account, name)
         try localDirectory(localRoot)
+        if UserDefaults.standard.string(forKey: inboxOwner) == nil {
+            UserDefaults.standard.set(dav.account.id + "/" + name, forKey: inboxOwner)
+        }
         let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Sync", isDirectory: true)
             .appendingPathComponent(dav.account.id, isDirectory: true)
         try files.createDirectory(at: support, withIntermediateDirectories: true)
-        let manifest = support.appendingPathComponent(name + "-" + area.rawValue + ".json")
+        let manifest = support.appendingPathComponent(name + "-inbox-v2.json")
         let previous = (try? Data(contentsOf: manifest)).flatMap {
             try? JSONDecoder().decode([String: Version].self, from: $0)
         } ?? [:]
@@ -120,8 +118,15 @@ enum FolderSync {
         var blocked = Set(collisions)
         var result = SyncResult(conflicts: collisions.sorted())
 
+        let total = paths.filter { local[$0]?.directory != true && remote[$0]?.directory != true }.count
+        var done = 0
+        await progress("Document", done, total)
         for path in paths {
             try Task.checkCancellation()
+            if local[path]?.directory != true && remote[path]?.directory != true {
+                done += 1
+                await progress(path, done - 1, total)
+            }
             if blocked.contains(path) { continue }
             let components = path.split(separator: "/")
             if (1..<components.count).contains(where: { blocked.contains(components.prefix($0).joined(separator: "/")) }) {
@@ -203,6 +208,7 @@ enum FolderSync {
         }
         next = next.filter { local[$0.key] != nil || remote[$0.key] != nil }
         try JSONEncoder().encode(next).write(to: manifest, options: .atomic)
+        await progress("Document", total, total)
         return result
     }
 

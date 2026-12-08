@@ -25,7 +25,7 @@ enum StorageTools {
 
     static func display(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 
-    static func cachedFile(_ dav: DAV, _ item: DAVEntry) async throws -> URL {
+    static func cachedFile(_ dav: DAV, _ item: DAVEntry, progress: TransferProgress? = nil) async throws -> URL {
         let identity = dav.account.id + item.url.absoluteString + (item.etag ?? UUID().uuidString)
         let key = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
         let files = FileManager.default
@@ -33,8 +33,9 @@ enum StorageTools {
         let destination = directory.appendingPathComponent(item.name)
         if files.fileExists(atPath: destination.path) { return destination }
 
-        let temporary = try await dav.download(item.url, etag: item.etag.flatMap { $0.hasPrefix("W/") ? nil : $0 })
+        let temporary = try await dav.download(item.url, etag: item.etag.flatMap { $0.hasPrefix("W/") ? nil : $0 }, progress: progress)
         defer { try? files.removeItem(at: temporary) }
+        try Task.checkCancellation()
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
         do { try files.moveItem(at: temporary, to: destination) }
         catch { if !files.fileExists(atPath: destination.path) { throw error } }
@@ -58,7 +59,7 @@ enum CameraUpload {
         }
     }
 
-    static func run(_ account: Account, _ settings: SyncSettings, background: Bool) async throws -> Report {
+    static func run(_ account: Account, _ settings: SyncSettings, background: Bool, progress: FolderSync.Progress) async throws -> Report {
         if settings.cameraWiFi ?? true, !(await onWiFi()) {
             throw failure("Camera Upload đang đợi Wi-Fi.")
         }
@@ -69,11 +70,10 @@ enum CameraUpload {
 
         let dav = DAV(account, wifiOnly: settings.cameraWiFi ?? true)
         guard try await dav.syncShares().contains(settings.share) else {
-            throw failure("Hãy chọn thư mục Sync đang chia sẻ qua LAN.")
+            throw failure("Hãy chọn thư mục Sync khả dụng với máy chủ này.")
         }
         let media = account.url.appendingPathComponent(settings.share, isDirectory: true)
-            .appendingPathComponent(SyncArea.media.rawValue, isDirectory: true)
-        let name = "Camera Uploads"
+        let name = "Camera Upload"
         let destination = media.appendingPathComponent(name, isDirectory: true)
         if !(try await dav.list(media)).contains(where: { $0.name == name && $0.directory }) {
             try await dav.makeFolder(destination)
@@ -88,14 +88,20 @@ enum CameraUpload {
 
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.predicate = NSPredicate(format: "mediaType IN %@", settings.cameraVideo == true ?
+            [PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue] : [PHAssetMediaType.image.rawValue])
         let assets = PHAsset.fetchAssets(with: options)
+        var examined = 0
+        await progress("Camera Upload", 0, assets.count)
         var report = Report()
         let budget = background ? 8 : Int.max
         for index in 0..<assets.count {
             try Task.checkCancellation()
             let asset = assets.object(at: index)
-            guard asset.mediaType == .image || (settings.cameraVideo == true && asset.mediaType == .video),
-                  !sent.contains(asset.localIdentifier) else { continue }
+            examined += 1
+            if examined.isMultiple(of: 25) { await progress("Camera Upload", examined - 1, assets.count) }
+            guard !sent.contains(asset.localIdentifier) else { continue }
+            await progress("Camera Upload", examined - 1, assets.count)
             let choices = PHAssetResource.assetResources(for: asset)
             let resource = choices.first {
                 asset.mediaType == .image ? $0.type == .photo : $0.type == .video
@@ -124,6 +130,7 @@ enum CameraUpload {
             try JSONEncoder().encode(sent).write(to: manifest, options: .atomic)
             if report.uploaded + report.skipped >= budget { break }
         }
+        await progress("Camera Upload", examined, assets.count)
         return report
     }
 

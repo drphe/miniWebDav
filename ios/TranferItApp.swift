@@ -11,6 +11,7 @@ struct TranferItApp: App {
     static let refreshID = "app.tranferit.ios.refresh"
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var phase
+    @AppStorage("theme") private var theme = "system"
 
     var body: some Scene {
         WindowGroup {
@@ -31,6 +32,9 @@ struct TranferItApp: App {
                         }
                         .tabItem { Label("Thư mục", systemImage: "folder") }
 
+                        NavigationStack { TransferView(accounts: model.accounts) }
+                            .tabItem { Label("Truyền tệp", systemImage: "arrow.up.arrow.down") }
+
                         NavigationStack { SyncView(model: model, account: account) }
                             .tabItem { Label("Đồng bộ", systemImage: "arrow.triangle.2.circlepath") }
 
@@ -42,6 +46,7 @@ struct TranferItApp: App {
                     NavigationStack { LoginView(model: model) }
                 }
             }
+            .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
             .tint(Color(red: 0.04, green: 0.42, blue: 0.39))
             .onChange(of: phase) {
                 if $0 == .background { model.lockIfEnabled(); model.schedule() }
@@ -50,7 +55,7 @@ struct TranferItApp: App {
                 guard model.automaticTask(when: phase) != nil else { return }
                 while !Task.isCancelled {
                     await model.sync(folders: model.settings.automatic, camera: model.settings.cameraAuto == true)
-                    do { try await Task.sleep(nanoseconds: 300_000_000_000) }
+                    do { try await Task.sleep(nanoseconds: 60_000_000_000) }
                     catch { return }
                 }
             }
@@ -70,6 +75,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var biometricEnabled = UserDefaults.standard.bool(forKey: "biometricLock")
     @Published private(set) var locked = false
     private var authenticating = false
+    private var job: Task<[String], Never>?
+    @Published var progressLabel = ""
+    @Published var completed = 0
+    @Published var total: Int?
 
     struct AutomaticTask: Equatable {
         let accountID: String
@@ -82,6 +91,7 @@ final class AppModel: ObservableObject {
         account = accounts.first { $0.id == id } ?? accounts.first
         if let account { settings = .load(account) }
         locked = biometricEnabled && account != nil
+        try? FolderSync.prepareInbox()
     }
 
     func automaticTask(when phase: ScenePhase) -> AutomaticTask? {
@@ -96,6 +106,7 @@ final class AppModel: ObservableObject {
         updated.append(next)
         try AccountStore.save(updated)
         accounts = updated
+        await stopSync()
         switchTo(next)
     }
 
@@ -140,21 +151,47 @@ final class AppModel: ObservableObject {
                    camera: settings.cameraAuto == true && settings.cameraBackground == true, background: true)
     }
 
+    func stopSync() async {
+        let running = job
+        running?.cancel()
+        _ = await running?.value
+        // Give the owner of the task an opportunity to clear its state before switching.
+        while syncing { await Task.yield() }
+    }
+
     func sync(folders: Bool, camera: Bool, background: Bool = false) async {
         guard !syncing, let account, !settings.share.isEmpty, !Task.isCancelled, folders || camera else { return }
         let selected = settings
         syncing = true
-        defer { syncing = false }
-        var messages: [String] = []
-        if folders {
-            do { messages.append(try await FolderSync.start(DAV(account), selected).summary) }
-            catch { if !Task.isCancelled { messages.append(connectionMessage(error)) } }
+        progressLabel = "Đang chuẩn bị…"
+        completed = 0
+        total = nil
+        defer { syncing = false; job = nil }
+        let progress: FolderSync.Progress = { [weak self] label, done, total in
+            await self?.updateProgress(label, done, total)
         }
-        if camera, !Task.isCancelled {
-            do { messages.append(try await CameraUpload.run(account, selected, background: background).message) }
-            catch { if !Task.isCancelled { messages.append(connectionMessage(error)) } }
+        let running = Task.detached(priority: .utility) {
+            var messages: [String] = []
+            if folders {
+                do { messages.append(try await FolderSync.start(DAV(account), selected, progress: progress).summary) }
+                catch { if !Task.isCancelled { messages.append(connectionMessage(error)) } }
+            }
+            if camera, !Task.isCancelled {
+                do { messages.append(try await CameraUpload.run(account, selected, background: background, progress: progress).message) }
+                catch { if !Task.isCancelled { messages.append(connectionMessage(error)) } }
+            }
+            return messages
         }
-        if !messages.isEmpty { status = messages.joined(separator: "\n") }
+        job = running
+        let messages = await withTaskCancellationHandler { await running.value } onCancel: { running.cancel() }
+        if running.isCancelled { status = "Đã dừng đồng bộ." }
+        else if !messages.isEmpty { status = messages.joined(separator: "\n") }
+    }
+
+    private func updateProgress(_ label: String, _ done: Int, _ count: Int?) {
+        progressLabel = label
+        completed = done
+        total = count
     }
 
     func lockIfEnabled() { if biometricEnabled && account != nil { locked = true } }
@@ -209,6 +246,7 @@ struct LoginView: View {
     @State private var password = ""
     @State private var certificate: LocalCertificate?
     @State private var candidate: LocalCertificate?
+    @State private var setupPort = ""
     @State private var loading = false
     @State private var message = ""
 
@@ -227,6 +265,7 @@ struct LoginView: View {
             Section("HTTPS nội bộ") {
                 Button { Task { await fetchCertificate() } } label: { Label("Cài đặt cert", systemImage: "checkmark.shield") }
                     .disabled(loading || address.isEmpty)
+                TextField("Cổng cài chứng chỉ (nếu cổng tự động lỗi)", text: $setupPort).keyboardType(.numberPad)
                 if let certificate, certificate.host == (try? Account.endpoint(address)) {
                     Label("Đã xác minh CA của máy chủ này", systemImage: "checkmark.circle")
                 }
@@ -262,7 +301,11 @@ struct LoginView: View {
         loading = true
         defer { loading = false }
         do {
-            candidate = try await LocalCertificate.download(from: Account.endpoint(address))
+            let port = Int(setupPort)
+            if !setupPort.isEmpty, port.map({ !(1...65535).contains($0) }) ?? true {
+                throw failure("Cổng cài chứng chỉ phải từ 1 đến 65535.")
+            }
+            candidate = try await LocalCertificate.download(from: Account.endpoint(address), setupPort: port)
             message = ""
         } catch { message = connectionMessage(error) }
     }
@@ -300,12 +343,11 @@ struct SyncView: View {
                     ForEach(shares, id: \.self) { Text($0).tag($0) }
                 }
                 Toggle("Document", isOn: option(\.documents, true))
-                Toggle("Media", isOn: option(\.media, true))
                 Picker("Chiều đồng bộ", selection: $model.settings.direction) {
                     ForEach(SyncDirection.allCases) { Text($0.title).tag($0) }
                 }
                 Toggle("Tự động đồng bộ", isOn: $model.settings.automatic)
-                Button("Đồng bộ ngay") { Task { await model.sync(folders: true, camera: false) } }.disabled(!ready)
+                Button("Đồng bộ ngay") { Task { await model.sync(folders: true, camera: false) } }.disabled(!ready || model.syncing)
                 if !model.settings.share.isEmpty {
                     Button("Tính dung lượng trên iPhone và máy chủ") { Task { await countSize() } }.disabled(!ready)
                     ForEach(SyncArea.allCases) { area in
@@ -319,15 +361,22 @@ struct SyncView: View {
                 Toggle("Chỉ dùng Wi-Fi", isOn: option(\.cameraWiFi, true))
                 Toggle("Cho phép tải khi chạy nền", isOn: option(\.cameraBackground, false))
                 Button("Tải ảnh và video ngay") { Task { await requestPhotos(); await model.sync(folders: false, camera: true) } }
-                    .disabled(!ready)
+                    .disabled(!ready || model.syncing)
             } header: {
                 Text("Camera Upload")
             } footer: {
-                Text("Ảnh và video được lưu vào Media/Camera Uploads. iOS quyết định thời gian chạy nền. Với Wi-Fi only, ảnh chỉ có trên iCloud sẽ chờ được tải về iPhone.")
+                Text("Ảnh và video được lưu vào Camera Upload, cùng cấp với Document. iOS quyết định thời gian chạy nền. Với Wi-Fi only, ảnh chỉ có trên iCloud sẽ chờ được tải về iPhone.")
             }
             if model.syncing || !message.isEmpty || !model.status.isEmpty {
                 Section {
-                    if model.syncing { ProgressView("Đang đồng bộ…") }
+                    if model.syncing {
+                        if let total = model.total {
+                            ProgressView(value: Double(model.completed), total: Double(max(total, 1))) {
+                                Text("\(model.completed)/\(total) tệp")
+                            } currentValueLabel: { Text(model.progressLabel).lineLimit(1) }
+                        } else { ProgressView(model.progressLabel) }
+                        Button("Dừng", role: .cancel) { Task { await model.stopSync() } }
+                    }
                     if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
                     if !model.status.isEmpty { Text(model.status).foregroundStyle(.secondary) }
                 }
@@ -335,13 +384,12 @@ struct SyncView: View {
             if !model.settings.share.isEmpty {
                 Section("Thư mục trên iPhone") {
                     let folder = FolderSync.localFolder(account, model.settings.share)
-                    Text("Tệp → Trên iPhone → TranferIt → \(folder.deletingLastPathComponent().lastPathComponent) → \(folder.lastPathComponent)")
+                    Text("Tệp → Trên iPhone → TranferIt → " + folder.pathComponents.dropFirst(FolderSync.documents.pathComponents.count).joined(separator: " → "))
                     Text("Đồng bộ giữ lại dữ liệu ở phía còn lại khi một tệp bị xóa. Tệp sửa khác nhau ở hai thiết bị sẽ được báo xung đột.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
         }
-        .disabled(model.syncing)
         .navigationTitle("Đồng bộ")
         .toolbar {
             Button { Task { await load() } } label: { Label("Làm mới", systemImage: "arrow.clockwise") }
@@ -369,7 +417,7 @@ struct SyncView: View {
     private func load() async {
         do {
             shares = try await DAV(account).syncShares()
-            message = shares.isEmpty ? "Thêm thư mục loại Sync trong TranferIt trên Windows rồi kết nối qua LAN." : ""
+            message = shares.isEmpty ? "Hãy chia sẻ thư mục loại Sync. Nếu dùng địa chỉ Cloudflare, bật Cho phép đồng bộ Sync qua Cloudflare trên Windows." : ""
         } catch { message = connectionMessage(error) }
     }
 
@@ -379,7 +427,7 @@ struct SyncView: View {
         do {
             let client = DAV(account)
             for area in SyncArea.allCases {
-                let local = FolderSync.localFolder(account, selected).appendingPathComponent(area.rawValue)
+                let local = FolderSync.localFolder(account, selected)
                 let localSize = await Task.detached { StorageTools.size(of: local) }.value
                 let remote = account.url.appendingPathComponent(selected, isDirectory: true)
                     .appendingPathComponent(area.rawValue, isDirectory: true)
@@ -396,6 +444,8 @@ struct PreferencesView: View {
     @ObservedObject var model: AppModel
     let account: Account
     @State private var adding = false
+    @State private var switching: Account?
+    @AppStorage("theme") private var theme = "system"
     @State private var deleting: Account?
     @State private var clearCache = false
     @State private var cacheBytes: Int64 = 0
@@ -405,7 +455,10 @@ struct PreferencesView: View {
         Form {
             Section("Máy chủ đã lưu") {
                 ForEach(model.accounts) { saved in
-                    Button { model.switchTo(saved) } label: {
+                    Button {
+                        guard saved.id != account.id else { return }
+                        if model.syncing { switching = saved } else { model.switchTo(saved) }
+                    } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(saved.url.absoluteString)
@@ -416,10 +469,17 @@ struct PreferencesView: View {
                         }
                     }
                     .swipeActions(allowsFullSwipe: false) {
-                        Button("Xóa", role: .destructive) { deleting = saved }
+                        Button("Xóa", role: .destructive) { deleting = saved }.disabled(model.syncing)
                     }
                 }
                 Button { adding = true } label: { Label("Thêm máy chủ", systemImage: "plus") }
+            }
+            Section("Giao diện") {
+                Picker("Theme", selection: $theme) {
+                    Text("Hệ thống").tag("system")
+                    Text("Sáng").tag("light")
+                    Text("Tối").tag("dark")
+                }
             }
             Section("Bảo mật") {
                 Button {
@@ -436,7 +496,12 @@ struct PreferencesView: View {
             }
         }
         .navigationTitle("Cài đặt")
-        .disabled(model.syncing)
+        .alert("Dừng đồng bộ và chuyển tài khoản?",
+               isPresented: Binding(get: { switching != nil }, set: { if !$0 { switching = nil } }),
+               presenting: switching) { next in
+            Button("Dừng và chuyển") { Task { await model.stopSync(); model.switchTo(next) } }
+            Button("Hủy", role: .cancel) {}
+        }
         .task { await refreshCache() }
         .sheet(isPresented: $adding) { NavigationStack { LoginView(model: model) } }
         .confirmationDialog("Xóa máy chủ đã lưu?",
@@ -466,72 +531,54 @@ struct LibraryView: View {
     let share: SharedFolder?
     @State private var items: [DAVEntry] = []
     @State private var folders: [SharedFolder] = []
+    @State private var query = ""
+    @State private var size: Int64?
     @State private var message = ""
     @State private var busy = false
     @State private var uploading = false
+    @State private var replacing: DAVEntry?
     @State private var preview: URL?
     @State private var exporting: ExportedFile?
     @State private var deleting: DAVEntry?
     @State private var moving: DAVEntry?
+    @State private var renaming: DAVEntry?
+    @State private var newName = ""
+    @State private var downloading: DAVEntry?
+    @State private var downloadTask: Task<Void, Never>?
+    @State private var bytesReceived: Int64 = 0
+    @State private var bytesExpected: Int64 = 0
+    @State private var pendingPreview: URL?
+    @State private var pendingExport: URL?
 
     private struct ExportedFile: Identifiable {
         var id: URL { url }
         let url: URL
     }
 
+    private var visibleItems: [DAVEntry] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return term.isEmpty ? items : items.filter { $0.name.localizedStandardContains(term) }
+    }
+
     var body: some View {
         List {
-            if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
-            if busy { ProgressView() }
-            ForEach(items) { item in
-                HStack {
-                    if item.directory {
-                        NavigationLink {
-                            LibraryView(account: account, folder: item.url, title: item.name,
-                                        share: share ?? folders.first { $0.name == item.name })
-                        } label: {
-                            Label(item.name, systemImage: "folder")
-                        }
-                    } else {
-                        Button { Task { await open(item, externally: false) } } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Label(item.name, systemImage: "doc")
-                                if let size = item.size {
-                                    Text(StorageTools.display(size)).font(.footnote).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(busy)
-                    }
-                    if !item.directory || canChange(item) {
-                        Menu {
-                            if !item.directory {
-                                Button { Task { await open(item, externally: false) } } label: { Label("Xem", systemImage: "eye") }
-                                Button { Task { await open(item, externally: true) } } label: {
-                                    Label("Tải xuống / Mở bằng…", systemImage: "square.and.arrow.up")
-                                }
-                            }
-                            if canChange(item) {
-                                Button { moving = item } label: { Label("Di chuyển", systemImage: "folder") }
-                                Button(role: .destructive) { deleting = item } label: { Label("Xóa", systemImage: "trash") }
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle").padding(.horizontal, 8)
-                                .accessibilityLabel("Thao tác với " + item.name)
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(busy)
-                    }
-                }
+            Section {
+                if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+                if busy { ProgressView() }
+                ForEach(visibleItems) { item in row(item) }
+            } footer: {
+                let directories = items.filter(\.directory).count
+                let summary = "\(items.count - directories) tệp · \(directories) thư mục"
+                Text(summary + (size.map { " · " + StorageTools.display($0) } ?? " · đang tính dung lượng…"))
             }
         }
         .navigationTitle(title)
-        .refreshable { await load() }
-        .task { await load() }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tìm trong thư mục")
+        .refreshable { await load(); await loadSize() }
+        .task { await load(); await loadSize() }
         .toolbar {
             if share?.writable == true {
-                Button { uploading = true } label: { Label("Tải tệp lên", systemImage: "plus") }
+                Button { replacing = nil; uploading = true } label: { Label("Tải tệp lên", systemImage: "plus") }
                     .disabled(busy)
             }
         }
@@ -540,16 +587,35 @@ struct LibraryView: View {
         }
         .quickLookPreview($preview)
         .sheet(item: $exporting) { file in FileActivity(url: file.url) }
+        .sheet(item: $downloading, onDismiss: showDownloaded) { item in
+            VStack(alignment: .leading, spacing: 20) {
+                Text("Đang tải xuống").font(.headline)
+                Text(item.name).lineLimit(2)
+                if bytesExpected > 0 {
+                    ProgressView(value: Double(bytesReceived), total: Double(bytesExpected))
+                    Text(StorageTools.display(bytesReceived) + " / " + StorageTools.display(bytesExpected))
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else { ProgressView() }
+                Button("Hủy tải", role: .cancel) { cancelDownload() }
+            }.padding(24).presentationDetents([.medium]).interactiveDismissDisabled()
+        }
         .sheet(item: $moving) { item in
             if let share {
                 let root = account.url.appendingPathComponent(share.name, isDirectory: true)
                 NavigationStack {
                     MoveDestination(account: account, source: item, folder: root) { destination in
                         moving = nil
-                        Task { await move(item, to: destination) }
+                        let target = destination.appendingPathComponent(item.name, isDirectory: item.directory)
+                        Task { await move(item, to: target) }
                     }
                 }
             }
+        }
+        .alert("Đổi tên", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+               presenting: renaming) { item in
+            TextField("Tên mới", text: $newName)
+            Button("Lưu") { Task { await rename(item, to: newName) } }
+            Button("Hủy", role: .cancel) {}
         }
         .confirmationDialog("Xóa khỏi máy chủ?",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -560,10 +626,67 @@ struct LibraryView: View {
         }
     }
 
+    private func row(_ item: DAVEntry) -> some View {
+        HStack(spacing: 8) {
+            if item.directory {
+                NavigationLink {
+                    LibraryView(account: account, folder: item.url, title: item.name,
+                                share: share ?? folders.first { $0.name == item.name })
+                } label: {
+                    Label(item.name, systemImage: "folder").lineLimit(1)
+                }
+            } else {
+                Button { open(item, externally: false) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(item.name, systemImage: "doc").lineLimit(1)
+                        if let size = item.size {
+                            Text(StorageTools.display(size)).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }.buttonStyle(.plain).disabled(busy)
+            }
+            Spacer(minLength: 6)
+            if !item.directory || canChange(item) {
+                Menu {
+                    if !item.directory {
+                        Button { open(item, externally: false) } label: { Label("Xem", systemImage: "eye") }
+                        Button { open(item, externally: true) } label: { Label("Tải xuống / Mở bằng…", systemImage: "arrow.down.to.line") }
+                    }
+                    if canChange(item) {
+                        Button { promptRename(item) } label: { Label("Đổi tên", systemImage: "pencil") }
+                        Button { moving = item } label: { Label("Di chuyển", systemImage: "folder") }
+                        if !item.directory {
+                            Button { replace(item) } label: { Label("Thay bằng tệp đã sửa", systemImage: "square.and.arrow.up") }
+                        }
+                        Button(role: .destructive) { deleting = item } label: { Label("Xóa", systemImage: "trash") }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").frame(minWidth: 28, minHeight: 32, alignment: .trailing)
+                        .accessibilityLabel("Thao tác với " + item.name)
+                }.buttonStyle(.borderless).disabled(busy)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if canChange(item) {
+                Button(role: .destructive) { deleting = item } label: { Label("Xóa", systemImage: "trash") }
+                if item.directory {
+                    Button { moving = item } label: { Label("Di chuyển", systemImage: "folder") }.tint(.blue)
+                    Button { promptRename(item) } label: { Label("Đổi tên", systemImage: "pencil") }.tint(.orange)
+                } else {
+                    Button { replace(item) } label: { Label("Sửa", systemImage: "pencil") }.tint(.orange)
+                }
+            }
+            if !item.directory {
+                Button { open(item, externally: true) } label: { Label("Tải", systemImage: "arrow.down") }.tint(.blue)
+                Button { open(item, externally: false) } label: { Label("Xem", systemImage: "eye") }.tint(.teal)
+            }
+        }
+    }
+
     private func canChange(_ item: DAVEntry) -> Bool {
         guard let share, share.writable else { return false }
         let shareRoot = account.url.appendingPathComponent(share.name, isDirectory: true)
-        if share.kind == "sync" && folder == shareRoot && SyncArea(rawValue: item.name) != nil { return false }
+        if share.kind == "sync" && folder == shareRoot && item.name.caseInsensitiveCompare("Document") == .orderedSame { return false }
         return true
     }
 
@@ -578,28 +701,84 @@ struct LibraryView: View {
         }
     }
 
-    private func open(_ item: DAVEntry, externally: Bool) async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let url = try await StorageTools.cachedFile(DAV(account), item)
-            if externally { exporting = ExportedFile(url: url) }
-            else { preview = url }
-            message = ""
-        } catch { message = connectionMessage(error) }
+    private func loadSize() async {
+        if folder == account.url {
+            size = items.compactMap(\.size).reduce(0, +)
+            return
+        }
+        do { size = try await DAV(account).directorySize(folder) }
+        catch { if !Task.isCancelled { size = items.compactMap(\.size).reduce(0, +) } }
     }
+
+    private func open(_ item: DAVEntry, externally: Bool) {
+        guard !busy, downloading == nil else { return }
+        bytesReceived = 0
+        bytesExpected = item.size ?? 0
+        downloading = item
+        let progress = TransferProgress { done, total in
+            Task { @MainActor in
+                guard downloading?.id == item.id else { return }
+                bytesReceived = done
+                if total > 0 { bytesExpected = total }
+            }
+        }
+        downloadTask = Task {
+            defer { if !Task.isCancelled { downloading = nil; downloadTask = nil } }
+            do {
+                let url = try await StorageTools.cachedFile(DAV(account), item, progress: progress)
+                try Task.checkCancellation()
+                if externally { pendingExport = url } else { pendingPreview = url }
+                message = ""
+            } catch {
+                if !Task.isCancelled { message = connectionMessage(error) }
+            }
+        }
+    }
+
+    private func cancelDownload() {
+        downloadTask?.cancel()
+        downloadTask = nil
+        downloading = nil
+    }
+
+    private func showDownloaded() {
+        if let url = pendingExport { exporting = ExportedFile(url: url); pendingExport = nil }
+        if let url = pendingPreview { preview = url; pendingPreview = nil }
+    }
+
+    private func promptRename(_ item: DAVEntry) { newName = item.name; renaming = item }
+
+    private func rename(_ item: DAVEntry, to raw: String) async {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, ![".", ".."].contains(name), !name.contains("/"), !name.contains("\\") else {
+            message = "Tên tệp không hợp lệ."
+            return
+        }
+        guard name != item.name else { return }
+        await move(item, to: folder.appendingPathComponent(name, isDirectory: item.directory))
+    }
+
+    private func replace(_ item: DAVEntry) { replacing = item; uploading = true }
 
     private func upload(_ result: Result<URL, Error>) async {
         guard share?.writable == true, !busy else { return }
         busy = true
-        defer { busy = false }
+        defer { busy = false; replacing = nil }
         do {
             let file = try result.get()
             let accessed = file.startAccessingSecurityScopedResource()
             defer { if accessed { file.stopAccessingSecurityScopedResource() } }
-            _ = try await DAV(account).upload(file, to: folder.appendingPathComponent(file.lastPathComponent))
+            let client = DAV(account)
+            if let replacing {
+                guard let tag = replacing.etag, tag.hasPrefix("\"") else {
+                    throw failure("Hãy làm mới thư mục để xác minh bản hiện tại trước khi thay tệp.")
+                }
+                _ = try await client.upload(file, to: replacing.url, etag: tag)
+            } else {
+                _ = try await client.upload(file, to: folder.appendingPathComponent(file.lastPathComponent))
+            }
             await load()
+            await loadSize()
         } catch { message = connectionMessage(error) }
     }
 
@@ -607,16 +786,15 @@ struct LibraryView: View {
         guard canChange(item), !busy else { return }
         busy = true
         defer { busy = false }
-        do { try await DAV(account).remove(item); await load() }
+        do { try await DAV(account).remove(item); await load(); await loadSize() }
         catch { message = connectionMessage(error) }
     }
 
-    private func move(_ item: DAVEntry, to destination: URL) async {
+    private func move(_ item: DAVEntry, to target: URL) async {
         guard canChange(item), !busy else { return }
         busy = true
         defer { busy = false }
-        let target = destination.appendingPathComponent(item.name, isDirectory: item.directory)
-        do { try await DAV(account).move(item, to: target); await load() }
+        do { try await DAV(account).move(item, to: target); await load(); await loadSize() }
         catch { message = connectionMessage(error) }
     }
 }

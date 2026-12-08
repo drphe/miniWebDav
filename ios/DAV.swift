@@ -73,7 +73,7 @@ func failure(_ message: String) -> NSError {
     NSError(domain: "TranferIt", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
 }
 
-private final class DAVSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class DAVSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     let home: URL
     let anchor: SecCertificate?
     private let certificateDownload: Bool
@@ -143,28 +143,44 @@ struct LocalCertificate: Identifiable {
     let data: Data
     var fingerprint: String { SHA256.hash(data: data).map { String(format: "%02X", $0) }.joined() }
 
-    static func download(from host: URL) async throws -> Self {
+    static func download(from host: URL, setupPort: Int? = nil) async throws -> Self {
         guard host.scheme == "https" else { throw failure("Nhập địa chỉ HTTPS để tải chứng chỉ.") }
+        if setupPort == nil, let data = try? await fetch(host, bootstrap: true) {
+            return Self(host: host, data: data)
+        }
+        var setup = URLComponents(url: host, resolvingAgainstBaseURL: false)
+        setup?.scheme = "http"
+        let port = host.port ?? 443
+        setup?.port = setupPort ?? (port == 65535 ? port - 1 : port + 1)
+        guard let url = setup?.url else { throw failure("Địa chỉ cài chứng chỉ không hợp lệ.") }
+        do {
+            return Self(host: host, data: try await fetch(url, bootstrap: false))
+        } catch {
+            throw failure("Không tải được CA. Kiểm tra cùng Wi-Fi, tường lửa và nhập cổng từ dòng Trang cài chứng chỉ trong TranferIt Windows.")
+        }
+    }
+
+    private static func fetch(_ host: URL, bootstrap: Bool) async throws -> Data {
         let config = URLSessionConfiguration.ephemeral
         config.urlCredentialStorage = nil
         config.httpShouldSetCookies = false
-        config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = 15
-        let session = URLSession(configuration: config, delegate: DAVSessionDelegate(certificateHost: host), delegateQueue: nil)
+        config.timeoutIntervalForRequest = 6
+        config.timeoutIntervalForResource = 10
+        let account = Account(url: host, user: "", password: "", certificate: nil)
+        let delegate = bootstrap ? DAVSessionDelegate(certificateHost: host) : DAVSessionDelegate(account)
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let url = host.appendingPathComponent(".tranferit-trust").appendingPathComponent("TranferIt-Local-CA.cer")
         let (stream, response) = try await session.bytes(from: url)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              http.mimeType == "application/x-x509-ca-cert" else {
-            throw failure("Máy chủ này chưa cung cấp CA nội bộ. Hãy kiểm tra địa chỉ LAN và bật Mã hóa dữ liệu trên Windows.")
-        }
+              http.mimeType == "application/x-x509-ca-cert" else { throw failure("Máy chủ chưa cung cấp CA.") }
         var data = Data()
         for try await byte in stream {
             guard data.count < 65536 else { throw failure("Tệp chứng chỉ vượt giới hạn.") }
             data.append(byte)
         }
         guard SecCertificateCreateWithData(nil, data as CFData) != nil else { throw failure("Chứng chỉ không hợp lệ.") }
-        return Self(host: host, data: data)
+        return data
     }
 }
 
@@ -335,10 +351,10 @@ final class DAV {
         }
     }
 
-    func download(_ url: URL, etag: String? = nil) async throws -> URL {
+    func download(_ url: URL, etag: String? = nil, progress: TransferProgress? = nil) async throws -> URL {
         var download = request(url, "GET")
         if let etag { download.setValue(etag, forHTTPHeaderField: "If-Match") }
-        let (file, response) = try await session.download(for: download)
+        let (file, response) = try await session.download(for: download, delegate: progress)
         do {
             _ = try checked(response, accepts: 200..<201)
             return file
@@ -388,5 +404,23 @@ final class DAV {
             }
         }
         return total
+    }
+}
+
+
+final class TransferProgress: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    let report: @Sendable (Int64, Int64) -> Void
+    init(_ report: @escaping @Sendable (Int64, Int64) -> Void) { self.report = report }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        report(totalBytesWritten, totalBytesExpectedToWrite)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        report(totalBytesSent, totalBytesExpectedToSend)
     }
 }
