@@ -157,6 +157,7 @@ struct DAVEntry: Identifiable {
     let directory: Bool
     let etag: String?
     let size: Int64?
+    let modified: Date?
 }
 
 struct SharedFolder: Decodable, Identifiable {
@@ -171,6 +172,29 @@ struct LocalCertificate: Identifiable {
     let host: URL
     let data: Data
     var fingerprint: String { SHA256.hash(data: data).map { String(format: "%02X", $0) }.joined() }
+
+    static func savedAnchors(for host: URL, accounts: [Account], defaults: UserDefaults = .standard) -> [Data] {
+        if let saved = defaults.data(forKey: storageKey(host)) { return [saved] }
+        // A PC account may use its .local name while its QR uses an IP. TLS still verifies the QR host.
+        return Array(Set(accounts.compactMap(\.certificate)))
+    }
+
+    func saveForQRConnections(defaults: UserDefaults = .standard) {
+        defaults.set(data, forKey: Self.storageKey(host))
+    }
+
+    private static func storageKey(_ host: URL) -> String {
+        "qrCA." + (host.host?.lowercased() ?? "") + ":" + String(host.port ?? 443)
+    }
+
+    static func setupPort(_ raw: String) throws -> Int? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.isEmpty { return nil }
+        guard let port = Int(value), (1...65535).contains(port) else {
+            throw failure("Cổng cài chứng chỉ phải từ 1 đến 65535.")
+        }
+        return port
+    }
 
     static func download(from host: URL, setupPort: Int? = nil) async throws -> Self {
         guard host.scheme == "https" else { throw failure(tr("Nhập địa chỉ HTTPS để tải chứng chỉ.")) }
@@ -219,6 +243,7 @@ private final class DAVListing: NSObject, XMLParserDelegate {
         var isFolder = false
         var etag: String?
         var size: Int64?
+        var modified: Date?
     }
 
     var resources: [Resource] = []
@@ -228,6 +253,15 @@ private final class DAVListing: NSObject, XMLParserDelegate {
     private var successfulProperties = false
     private var candidateETag: String?
     private var candidateSize: Int64?
+    private var candidateModified: Date?
+    private let httpDate: DateFormatter = {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.calendar = Calendar(identifier: .gregorian)
+        format.timeZone = TimeZone(secondsFromGMT: 0)
+        format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss z"
+        return format
+    }()
     private var candidateFolder = false
     private var readingProperties = false
     var multistatus = false
@@ -243,10 +277,12 @@ private final class DAVListing: NSObject, XMLParserDelegate {
             successfulProperties = false
             candidateETag = nil
             candidateSize = nil
+            candidateModified = nil
             candidateFolder = false
         case "collection" where readingProperties: candidateFolder = true
         case "href" where !readingProperties, "getetag" where readingProperties,
-             "getcontentlength" where readingProperties, "status" where readingProperties:
+             "getcontentlength" where readingProperties, "getlastmodified" where readingProperties,
+             "status" where readingProperties:
             field = elementName
             value = ""
         default: break
@@ -265,6 +301,7 @@ private final class DAVListing: NSObject, XMLParserDelegate {
             case "href": resource?.href = text
             case "getetag": candidateETag = text
             case "getcontentlength": candidateSize = Int64(text).flatMap { $0 >= 0 ? $0 : nil }
+            case "getlastmodified": candidateModified = httpDate.date(from: text)
             case "status": successfulProperties = text.split(separator: " ").dropFirst().first == "200"
             default: break
             }
@@ -275,6 +312,7 @@ private final class DAVListing: NSObject, XMLParserDelegate {
                 if candidateFolder { resource?.isFolder = true }
                 if let candidateETag { resource?.etag = candidateETag }
                 if let candidateSize { resource?.size = candidateSize }
+                if let candidateModified { resource?.modified = candidateModified }
             }
             readingProperties = false
         }
@@ -350,7 +388,7 @@ final class DAV {
         var query = request(folder, "PROPFIND")
         query.setValue("1", forHTTPHeaderField: "Depth")
         query.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        query.httpBody = Data("<d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/><d:getetag/><d:getcontentlength/></d:prop></d:propfind>".utf8)
+        query.httpBody = Data("<d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/><d:getetag/><d:getcontentlength/><d:getlastmodified/></d:prop></d:propfind>".utf8)
         let (data, response) = try await session.data(for: query)
         _ = try checked(response, accepts: 207..<208)
         return try Self.directoryEntries(data, in: folder)
@@ -380,7 +418,8 @@ final class DAV {
                   let name = parts.last else { continue }
             let url = folder.appendingPathComponent(name, isDirectory: resource.isFolder)
             if seen.insert(url).inserted {
-                entries.append(DAVEntry(url: url, name: name, directory: resource.isFolder, etag: resource.etag, size: resource.size))
+                entries.append(DAVEntry(url: url, name: name, directory: resource.isFolder, etag: resource.etag, size: resource.size,
+                                        modified: resource.modified))
             }
         }
         return entries.sorted {

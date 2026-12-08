@@ -24,15 +24,37 @@ struct DAVListingChecks {
               entries.first?.name == "Disc 1", entries.first?.directory == true else {
             throw failure("Unexpected listing: " + entries.map(\.name).joined(separator: ", "))
         }
-        guard entries.filter({ !$0.directory }).allSatisfy({ $0.size == 7 && $0.etag == "\"test\"" }) else {
+        let modified = Date(timeIntervalSince1970: 1_728_640_800)
+        guard entries.first?.modified == nil,
+              entries.filter({ !$0.directory }).allSatisfy({
+                  $0.size == 7 && $0.etag == "\"test\"" && $0.modified == modified
+              }) else {
             throw failure("Missing file metadata.")
         }
+        try checkCertificateReuse()
         print("WebDAV listing: decoded parent paths, relative URLs, default ports, metadata, and scope verified.")
+    }
+
+    private static func checkCertificateReuse() throws {
+        let suite = "tranferit-cert-check-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let saved = Account(url: URL(string: "https://pc.local:8080/")!, user: "fixture", password: "", certificate: Data([1]))
+        let address = URL(string: "https://192.168.1.30:8080/")!
+        let otherPort = URL(string: "https://192.168.1.30:8081/")!
+        guard LocalCertificate.savedAnchors(for: address, accounts: [saved], defaults: defaults) == [Data([1])] else {
+            throw failure("QR did not reuse the CA of an account saved under a hostname.")
+        }
+        LocalCertificate(host: address, data: Data([2])).saveForQRConnections(defaults: defaults)
+        guard LocalCertificate.savedAnchors(for: address, accounts: [saved], defaults: defaults) == [Data([2])],
+              LocalCertificate.savedAnchors(for: otherPort, accounts: [saved], defaults: defaults) == [Data([1])] else {
+            throw failure("The QR CA should override the account CA only for the same address and port.")
+        }
     }
 
     private static func response(_ href: String, file: Bool = false) -> String {
         let properties = file
-            ? "<d:resourcetype/><d:getetag>\"test\"</d:getetag><d:getcontentlength>7</d:getcontentlength>"
+            ? "<d:resourcetype/><d:getetag>\"test\"</d:getetag><d:getcontentlength>7</d:getcontentlength><d:getlastmodified>Fri, 11 Oct 2024 10:00:00 GMT</d:getlastmodified>"
             : "<d:resourcetype><d:collection/></d:resourcetype>"
         return "<d:response><d:href>" + href + "</d:href><d:propstat><d:prop>" +
             properties + "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"

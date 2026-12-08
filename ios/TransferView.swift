@@ -79,8 +79,16 @@ private struct TransferLink {
     }
 }
 
-func transferCertificateKey(_ host: URL) -> String {
-    "qrCA." + (host.host?.lowercased() ?? "") + ":" + String(host.port ?? 443)
+struct CertificateDetails: View {
+    let candidate: LocalCertificate
+
+    var body: some View {
+        Section("Địa chỉ PC") { Text(candidate.host.absoluteString) }
+        Section("SHA-256") {
+            Text(candidate.fingerprint).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+            Text("Đối chiếu mã với tab Kết nối trên PC, rồi xác nhận cài cho địa chỉ này.").font(.footnote)
+        }
+    }
 }
 
 struct NetworkMeter {
@@ -257,13 +265,9 @@ struct TransferView: View {
     private func certificatePanel(_ candidate: LocalCertificate) -> some View {
         NavigationStack {
             Form {
-                Section("Địa chỉ PC") { Text(candidate.host.absoluteString) }
-                Section("SHA-256") {
-                    Text(candidate.fingerprint).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-                    Text("Đối chiếu mã với tab Kết nối trên PC, rồi xác nhận cài cho địa chỉ này.").font(.footnote)
-                }
+                CertificateDetails(candidate: candidate)
                 Button("Mã khớp · Cài chứng chỉ") {
-                    UserDefaults.standard.set(candidate.data, forKey: transferCertificateKey(candidate.host))
+                    candidate.saveForQRConnections()
                     needsCertificate = false
                     message = tr("Đã lưu chứng chỉ cho PC này. Bấm Gửi để thử lại.")
                     panel = nil
@@ -314,15 +318,10 @@ struct TransferView: View {
     }
 
     private func fetchCertificate(_ host: URL) async {
-        let port = Int(setupPort)
-        if !setupPort.isEmpty, port.map({ !(1...65535).contains($0) }) ?? true {
-            message = tr("Cổng cài chứng chỉ phải từ 1 đến 65535.")
-            return
-        }
         loadingCertificate = true
         defer { loadingCertificate = false }
         do {
-            certificate = try await LocalCertificate.download(from: host, setupPort: port)
+            certificate = try await LocalCertificate.download(from: host, setupPort: LocalCertificate.setupPort(setupPort))
             panel = .trust
         } catch { message = connectionMessage(error) }
     }
@@ -332,8 +331,7 @@ struct TransferView: View {
         outbound = nil
         sent = 0
         message = ""
-        let pinned = UserDefaults.standard.data(forKey: transferCertificateKey(link.host))
-        let anchors = pinned.map { [$0] } ?? Array(Set(accounts.compactMap(\.certificate)))
+        let anchors = LocalCertificate.savedAnchors(for: link.host, accounts: accounts)
         sending = Task {
             defer { sending = nil; outbound = nil }
             do {

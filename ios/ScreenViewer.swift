@@ -70,6 +70,15 @@ struct ScreenFlowView: View {
     }
 }
 
+private struct ScreenFailure {
+    let message: String
+    var needsCertificate = false
+
+    static var certificate: Self {
+        Self(message: tr("Chưa xác minh được HTTPS của PC. Cài chứng chỉ để thử lại."), needsCertificate: true)
+    }
+}
+
 private struct ScreenPlayback: View {
     let link: ScreenInvitation
     let accounts: [Account]
@@ -83,7 +92,9 @@ private struct ScreenPlayback: View {
     @State private var dim = false
     @State private var touch = UUID()
     @State private var previousIdleState = false
-    @State private var error: String?
+    @State private var error: ScreenFailure?
+    @State private var settingUpCertificate = false
+    @State private var connectionID = UUID()
     @State private var scene: UIWindowScene?
 
     var body: some View {
@@ -98,11 +109,18 @@ private struct ScreenPlayback: View {
                               scene = connectedScene
                               if let landscape, rotation == nil { orient(to: landscape ? .landscape : .portrait) }
                           }, failed: { error = $0 })
+                .id(connectionID)
                 .ignoresSafeArea()
             if let error {
                 VStack(spacing: 14) {
                     Image(systemName: "exclamationmark.triangle")
-                    Text(error).multilineTextAlignment(.center)
+                    Text(error.message).multilineTextAlignment(.center)
+                    if error.needsCertificate {
+                        Button { settingUpCertificate = true } label: {
+                            Label("Cài đặt cert", systemImage: "checkmark.shield")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
                     Button("Thoát", action: close).buttonStyle(.bordered)
                 }
                 .padding(20)
@@ -148,6 +166,14 @@ private struct ScreenPlayback: View {
             .foregroundStyle(.white)
             .buttonStyle(.plain)
             .padding(10)
+        }
+        .sheet(isPresented: $settingUpCertificate) {
+            ScreenCertificateSetup(host: link.host) { candidate in
+                candidate.saveForQRConnections()
+                settingUpCertificate = false
+                error = nil
+                connectionID = UUID()
+            }
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -197,6 +223,56 @@ private struct ScreenPlayback: View {
     }
 }
 
+private struct ScreenCertificateSetup: View {
+    let host: URL
+    let install: (LocalCertificate) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var setupPort = ""
+    @State private var candidate: LocalCertificate?
+    @State private var error: String?
+    @State private var request: UUID?
+    @State private var started = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let candidate {
+                    CertificateDetails(candidate: candidate)
+                    Button("Mã khớp · Cài chứng chỉ") { install(candidate) }.buttonStyle(.borderedProminent)
+                } else {
+                    Section("Địa chỉ PC") { Text(host.absoluteString) }
+                    Section {
+                        TextField("Cổng cài chứng chỉ (nếu cần)", text: $setupPort).keyboardType(.numberPad)
+                        Button("Tải chứng chỉ") { request = UUID() }.disabled(request != nil)
+                        if request != nil { ProgressView("Đang tải chứng chỉ…") }
+                        if let error { Text(error).foregroundStyle(.red) }
+                    }
+                }
+            }
+            .tranferGlassPage()
+            .navigationTitle("Chứng chỉ PC")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Hủy") { dismiss() } } }
+        }
+        .onAppear {
+            if !started { started = true; request = UUID() }
+        }
+        .task(id: request) {
+            guard request != nil else { return }
+            error = nil
+            defer { request = nil }
+            do {
+                let port = try LocalCertificate.setupPort(setupPort)
+                let certificate = try await LocalCertificate.download(from: host, setupPort: port)
+                try Task.checkCancellation()
+                candidate = certificate
+            } catch {
+                if !Task.isCancelled { self.error = connectionMessage(error) }
+            }
+        }
+    }
+}
+
 private final class ScreenWebContainer: WKWebView {
     var attached: ((UIWindowScene) -> Void)?
     override func didMoveToWindow() {
@@ -213,7 +289,7 @@ private struct ScreenWebView: UIViewRepresentable {
     let interacted: () -> Void
     let geometry: (Bool) -> Void
     let attached: (UIWindowScene) -> Void
-    let failed: (String) -> Void
+    let failed: (ScreenFailure) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(view: self) }
 
@@ -253,13 +329,11 @@ private struct ScreenWebView: UIViewRepresentable {
         var view: ScreenWebView
         private let trust: DAVSessionDelegate
         private var currentOptions: String?
+        private var trustRejected = false
 
         init(view: ScreenWebView) {
             self.view = view
-            var certificates = view.accounts.filter { $0.url == view.link.host }.compactMap(\.certificate)
-            if let shared = UserDefaults.standard.data(forKey: transferCertificateKey(view.link.host)) {
-                certificates.append(shared)
-            }
+            let certificates = LocalCertificate.savedAnchors(for: view.link.host, accounts: view.accounts)
             trust = DAVSessionDelegate(transferHost: view.link.host, certificates: certificates)
         }
 
@@ -282,7 +356,7 @@ private struct ScreenWebView: UIViewRepresentable {
             case "touch": view.interacted()
             case "landscape": view.geometry(true)
             case "portrait": view.geometry(false)
-            case "invalid": view.failed(tr("Không mở được trình xem Màn hình phụ trên PC."))
+            case "invalid": view.failed(ScreenFailure(message: tr("Không mở được trình xem Màn hình phụ trên PC.")))
             default: break
             }
         }
@@ -297,7 +371,7 @@ private struct ScreenWebView: UIViewRepresentable {
                      decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
             guard let status = (navigationResponse.response as? HTTPURLResponse)?.statusCode, status == 200 else {
                 decisionHandler(.cancel)
-                view.failed(tr("Phiên chia sẻ đã kết thúc hoặc mã QR đã hết hạn."))
+                view.failed(ScreenFailure(message: tr("Phiên chia sẻ đã kết thúc hoặc mã QR đã hết hạn.")))
                 return
             }
             decisionHandler(.allow)
@@ -306,15 +380,42 @@ private struct ScreenWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
                      completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
             let answer = trust.challengeResponse(challenge)
-            completionHandler(answer.0, answer.1)
+            if answer.0 == .rejectProtectionSpace {
+                trustRejected = true
+                completionHandler(.cancelAuthenticationChallenge, nil)
+                view.failed(.certificate)
+            } else {
+                completionHandler(answer.0, answer.1)
+            }
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            if (error as NSError).code != NSURLErrorCancelled { view.failed(connectionMessage(error)) }
+            reportNavigationError(error)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            reportNavigationError(error)
+        }
+
+        private func reportNavigationError(_ error: Error) {
+            guard !trustRejected else { return }
+            let problem = error as NSError
+            if problem.domain == NSURLErrorDomain {
+                switch problem.code {
+                case NSURLErrorCancelled: return
+                case NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasUnknownRoot,
+                     NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateNotYetValid,
+                     NSURLErrorSecureConnectionFailed:
+                    view.failed(.certificate)
+                    return
+                default: break
+                }
+            }
+            view.failed(ScreenFailure(message: connectionMessage(error)))
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            view.failed(tr("Đã mất kết nối Màn hình phụ."))
+            view.failed(ScreenFailure(message: tr("Đã mất kết nối Màn hình phụ.")))
         }
     }
 

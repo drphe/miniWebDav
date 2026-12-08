@@ -82,7 +82,7 @@ final class AppModel: ObservableObject {
     private var job: Task<[String], Never>?
     private var jobID: UUID?
     private var currentRequest: SyncRequest?
-    private var deferredRequest: SyncRequest?
+    @Published private var deferredRequest: SyncRequest?
     private var yieldedJob: UUID?
     private var previews = Set<UUID>()
 
@@ -174,6 +174,11 @@ final class AppModel: ObservableObject {
         schedule()
         await sync(folders: settings.automatic,
                    camera: settings.cameraAuto == true && settings.cameraBackground == true, background: true)
+    }
+
+    func isSyncRequested(camera: Bool) -> Bool {
+        guard let request = currentRequest ?? deferredRequest else { return false }
+        return camera ? request.camera : request.folders
     }
 
     func stopSync() async {
@@ -539,7 +544,7 @@ struct SyncView: View {
                     ForEach(SyncDirection.allCases) { Text($0.title).tag($0) }
                 }
                 Toggle("Tự động đồng bộ", isOn: $model.settings.automatic)
-                Button("Đồng bộ ngay") { Task { await model.sync(folders: true, camera: false) } }.disabled(!ready || model.syncing)
+                syncButton(camera: false)
                 if !model.settings.share.isEmpty {
                     Button("Tính dung lượng trên iPhone và máy chủ") { Task { await countSize() } }.disabled(!ready)
                     ForEach(SyncArea.allCases) { area in
@@ -552,8 +557,7 @@ struct SyncView: View {
                 Toggle("Tải cả video", isOn: option(\.cameraVideo, false))
                 Toggle("Chỉ dùng Wi-Fi", isOn: option(\.cameraWiFi, true))
                 Toggle("Cho phép tải khi chạy nền", isOn: option(\.cameraBackground, false))
-                Button("Đồng bộ ngay") { Task { await requestPhotos(); await model.sync(folders: false, camera: true) } }
-                    .disabled(!ready || model.syncing)
+                syncButton(camera: true)
             } header: {
                 Text("Camera Upload")
             } footer: {
@@ -587,6 +591,21 @@ struct SyncView: View {
         }
         .frame(width: 58, height: 58)
         .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
+    }
+
+    @ViewBuilder
+    private func syncButton(camera: Bool) -> some View {
+        if model.isSyncRequested(camera: camera) {
+            Button("Dừng", role: .cancel) { Task { await model.stopSync() } }
+        } else {
+            Button("Đồng bộ ngay") {
+                Task {
+                    if camera { await requestPhotos() }
+                    await model.sync(folders: !camera, camera: camera)
+                }
+            }
+            .disabled(!ready || model.syncing)
+        }
     }
 
     private var ready: Bool { shares.contains(model.settings.share) }
@@ -729,6 +748,10 @@ struct PreferencesView: View {
     }
 }
 
+private enum LibraryOrder: String {
+    case name, modified, size
+}
+
 struct LibraryView: View {
     @EnvironmentObject private var model: AppModel
     let account: Account
@@ -739,7 +762,11 @@ struct LibraryView: View {
     @State private var folders: [SharedFolder] = []
     @State private var query = ""
     @AppStorage("showHidden") private var showHidden = true
-    @State private var actionsFor: DAVEntry?
+    @AppStorage("libraryIconGrid") private var iconGrid = false
+    @AppStorage("libraryOrder") private var sortOrder = LibraryOrder.name
+    @AppStorage("libraryAscending") private var ascending = true
+    @State private var creatingFolder = false
+    @State private var folderName = ""
     @State private var size: Int64?
     @State private var message = ""
     @State private var busy = false
@@ -765,20 +792,32 @@ struct LibraryView: View {
 
     private var visibleItems: [DAVEntry] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return term.isEmpty ? browsableItems : browsableItems.filter { $0.name.localizedStandardContains(term) }
+        let matched = term.isEmpty ? browsableItems : browsableItems.filter { $0.name.localizedStandardContains(term) }
+        return matched.sorted { left, right in
+            if left.directory != right.directory { return left.directory }
+            switch sortOrder {
+            case .name:
+                let comparison = left.name.localizedStandardCompare(right.name)
+                if comparison != .orderedSame { return ascending ? comparison == .orderedAscending : comparison == .orderedDescending }
+            case .modified:
+                if left.modified != right.modified { return order(left.modified, right.modified) }
+            case .size:
+                if !left.directory, left.size != right.size { return order(left.size, right.size) }
+            }
+            let tie = left.name.localizedStandardCompare(right.name)
+            return tie == .orderedSame ? left.name < right.name : tie == .orderedAscending
+        }
+    }
+
+    private func order<Value: Comparable>(_ left: Value?, _ right: Value?) -> Bool {
+        guard let left else { return false }
+        guard let right else { return true }
+        return ascending ? left < right : left > right
     }
 
     var body: some View {
-        List {
-            Section {
-                if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
-                if busy { ProgressView() }
-                ForEach(visibleItems) { item in row(item) }
-            } footer: {
-                let directories = browsableItems.filter(\.directory).count
-                let summary = String(format: tr("%d tệp · %d thư mục"), browsableItems.count - directories, directories)
-                Text(summary + (size.map { " · " + StorageTools.display($0) } ?? " · đang tính dung lượng…"))
-            }
+        Group {
+            if iconGrid { grid } else { list }
         }
         .tranferGlassPage()
         .navigationTitle(title)
@@ -786,10 +825,30 @@ struct LibraryView: View {
         .refreshable { await load(); await loadSize() }
         .task { await load(); await loadSize() }
         .toolbar {
-            if share?.writable == true {
-                Button { replacing = nil; uploading = true } label: { Label("Tải tệp lên", systemImage: "plus") }
-                    .disabled(busy)
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                if share?.writable == true {
+                    Button {
+                        folderName = ""
+                        creatingFolder = true
+                    } label: { Label("Thêm thư mục", systemImage: "folder.badge.plus") }
+                        .disabled(busy)
+                    Button {
+                        replacing = nil
+                        uploading = true
+                    } label: { Label("Thêm tệp", systemImage: "doc.badge.plus") }
+                        .disabled(busy)
+                }
+                displayMenu
             }
+        }
+        .alert("Thêm thư mục", isPresented: $creatingFolder) {
+            TextField("Tên thư mục", text: $folderName)
+            Button("Tạo") {
+                let name = folderName
+                Task { await createFolder(name) }
+            }
+            .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Hủy", role: .cancel) {}
         }
         .fileImporter(isPresented: $uploading, allowedContentTypes: [.data]) { result in
             Task { await upload(result) }
@@ -817,10 +876,117 @@ struct LibraryView: View {
         }
         .onDisappear { if downloading != nil { cancelDownload() } }
         .overlay {
-            if let actionsFor { actionsPanel(actionsFor) }
             if let downloading { downloadPanel(downloading) }
             if let renaming { renamePanel(renaming) }
         }
+    }
+
+    private var list: some View {
+        List {
+            Section {
+                libraryStatus
+                ForEach(visibleItems) { item in row(item) }
+            } footer: { Text(folderSummary) }
+        }
+    }
+
+    private var grid: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                libraryStatus
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 105), spacing: 10)], spacing: 10) {
+                    ForEach(visibleItems) { item in tile(item) }
+                }
+                Text(folderSummary).font(.footnote).foregroundStyle(.secondary)
+            }
+            .padding(16)
+        }
+    }
+
+    @ViewBuilder
+    private var libraryStatus: some View {
+        if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
+        if busy { ProgressView() }
+    }
+
+    private var folderSummary: String {
+        let directories = browsableItems.filter(\.directory).count
+        let summary = String(format: tr("%d tệp · %d thư mục"), browsableItems.count - directories, directories)
+        return summary + (size.map { " · " + StorageTools.display($0) } ?? tr(" · đang tính dung lượng…"))
+    }
+
+    private var displayMenu: some View {
+        Menu {
+            Picker("Kiểu hiển thị", selection: $iconGrid) {
+                Label("Danh sách", systemImage: "list.bullet").tag(false)
+                Label("Biểu tượng", systemImage: "square.grid.2x2").tag(true)
+            }
+            Picker("Sắp xếp theo", selection: $sortOrder) {
+                Text("Tên").tag(LibraryOrder.name)
+                Text("Ngày sửa đổi").tag(LibraryOrder.modified)
+                Text("Dung lượng").tag(LibraryOrder.size)
+            }
+            Picker("Thứ tự", selection: $ascending) {
+                Text("Tăng dần").tag(true)
+                Text("Giảm dần").tag(false)
+            }
+        } label: {
+            Label("Tùy chọn hiển thị", systemImage: "line.3.horizontal.decrease.circle")
+        }
+    }
+
+    private func destination(_ item: DAVEntry) -> LibraryView {
+        LibraryView(account: account, folder: item.url, title: item.name,
+                    share: share ?? folders.first { $0.name == item.name })
+    }
+
+    private func tile(_ item: DAVEntry) -> some View {
+        Group {
+            if item.directory {
+                NavigationLink { destination(item) } label: { tileLabel(item) }
+            } else {
+                Button { open(item, externally: false) } label: { tileLabel(item) }.disabled(busy)
+            }
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            if !item.directory || canChange(item) {
+                entryMenu(item, symbol: "ellipsis")
+            }
+        }
+    }
+
+    private func tileLabel(_ item: DAVEntry) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: item.directory ? "folder.fill" : "doc.fill")
+                .font(.system(size: 33))
+                .foregroundStyle(item.directory ? Color.accentColor : Color.secondary)
+            Text(item.name).font(.footnote)
+                .lineLimit(2).multilineTextAlignment(.center)
+            metadata(item)
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 12)
+        .frame(maxWidth: .infinity, minHeight: 130)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .contentShape(Rectangle())
+    }
+
+    private func metadata(_ item: DAVEntry) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 5) {
+                if !item.directory, let size = item.size { Text(StorageTools.display(size)) }
+                if let modified = item.modified { Text(modified, format: .dateTime.day().month().year()) }
+            }
+            if let modified = item.modified, sortOrder == .modified {
+                Text(modified, format: .dateTime.day().month().year())
+            } else if !item.directory, let size = item.size {
+                Text(StorageTools.display(size))
+            }
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
     }
 
     private func downloadPanel(_ item: DAVEntry) -> some View {
@@ -868,30 +1034,23 @@ struct LibraryView: View {
     private func row(_ item: DAVEntry) -> some View {
         HStack(spacing: 8) {
             if item.directory {
-                NavigationLink {
-                    LibraryView(account: account, folder: item.url, title: item.name,
-                                share: share ?? folders.first { $0.name == item.name })
-                } label: {
-                    Label(item.name, systemImage: "folder").lineLimit(1)
+                NavigationLink { destination(item) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(item.name, systemImage: "folder").lineLimit(1)
+                        metadata(item)
+                    }
                 }
             } else {
                 Button { open(item, externally: false) } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Label(item.name, systemImage: "doc").lineLimit(1)
-                        if let size = item.size {
-                            Text(StorageTools.display(size)).font(.footnote).foregroundStyle(.secondary)
-                        }
+                        metadata(item)
                     }
                 }.buttonStyle(.plain).disabled(busy)
             }
             Spacer(minLength: 6)
             if !item.directory || canChange(item) {
-                Button { actionsFor = item } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .frame(width: 44, height: 44, alignment: .trailing)
-                        .contentShape(Rectangle())
-                        .accessibilityLabel(tr("Thao tác với") + " " + item.name)
-                }.buttonStyle(.borderless).disabled(busy)
+                entryMenu(item, symbol: "ellipsis.circle")
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -911,43 +1070,34 @@ struct LibraryView: View {
         }
     }
 
-    private func actionsPanel(_ item: DAVEntry) -> some View {
-        GlassPopup(symbol: item.directory ? "folder" : "doc", title: Text(verbatim: item.name)) {
-            VStack(spacing: 0) {
-                if !item.directory {
-                    actionRow("Xem", icon: "eye") { open(item, externally: false) }
-                    Divider()
-                    actionRow("Tải xuống / Mở bằng…", icon: "arrow.down.to.line") { open(item, externally: true) }
-                }
-                if canChange(item) {
-                    if !item.directory { Divider() }
-                    actionRow("Đổi tên", icon: "pencil") { promptRename(item) }
-                    Divider()
-                    actionRow("Di chuyển", icon: "folder") { moving = item }
-                    Divider()
-                    if !item.directory {
-                        actionRow("Thay bằng tệp đã sửa", icon: "square.and.arrow.up") { replace(item) }
-                        Divider()
+    private func entryMenu(_ item: DAVEntry, symbol: String) -> some View {
+        Menu {
+            if !item.directory {
+                Section {
+                    Button { open(item, externally: false) } label: { Label("Xem", systemImage: "eye") }
+                    Button { open(item, externally: true) } label: {
+                        Label("Tải xuống / Mở bằng…", systemImage: "arrow.down.to.line")
                     }
-                    actionRow("Xóa", icon: "trash", destructive: true) { deleting = item }
                 }
             }
-            Button("Hủy", role: .cancel) { actionsFor = nil }.buttonStyle(.bordered)
-        }
-        .accessibilityAction(.escape) { actionsFor = nil }
-    }
-
-    private func actionRow(_ title: LocalizedStringKey, icon: String, destructive: Bool = false,
-                           perform: @escaping () -> Void) -> some View {
-        Button(role: destructive ? .destructive : nil) {
-            actionsFor = nil
-            perform()
+            if canChange(item) {
+                Section {
+                    Button { promptRename(item) } label: { Label("Đổi tên", systemImage: "pencil") }
+                    Button { moving = item } label: { Label("Di chuyển", systemImage: "folder") }
+                    if !item.directory {
+                        Button { replace(item) } label: { Label("Thay bằng tệp đã sửa", systemImage: "square.and.arrow.up") }
+                    }
+                    Button(role: .destructive) { deleting = item } label: { Label("Xóa", systemImage: "trash") }
+                }
+            }
         } label: {
-            Label(title, systemImage: icon)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            Image(systemName: symbol)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(FileActionStyle(destructive: destructive))
+        .buttonStyle(.borderless)
+        .accessibilityLabel(tr("Thao tác với") + " " + item.name)
+        .disabled(busy)
     }
 
     private func canChange(_ item: DAVEntry) -> Bool {
@@ -1024,15 +1174,39 @@ struct LibraryView: View {
 
     private func promptRename(_ item: DAVEntry) { newName = item.name; renaming = item }
 
-    private func rename(_ item: DAVEntry, to raw: String) async {
+    private func validName(_ raw: String) -> String? {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, ![".", ".."].contains(name), !name.contains("/"), !name.contains("\\"),
-              !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+              !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return nil }
+        return name
+    }
+
+    private func rename(_ item: DAVEntry, to raw: String) async {
+        guard let name = validName(raw) else {
             message = tr("Tên tệp không hợp lệ.")
             return
         }
         guard name != item.name else { return }
         await move(item, to: folder.appendingPathComponent(name, isDirectory: item.directory))
+    }
+
+    private func createFolder(_ raw: String) async {
+        guard share?.writable == true, !busy else { return }
+        guard let name = validName(raw) else {
+            message = tr("Tên thư mục không hợp lệ.")
+            return
+        }
+        guard !items.contains(where: { $0.name == name }) else {
+            message = tr("Tên này đã được sử dụng trong thư mục.")
+            return
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            try await DAV(account).makeFolder(folder.appendingPathComponent(name, isDirectory: true))
+            await load()
+            await loadSize()
+        } catch { message = connectionMessage(error) }
     }
 
     private func replace(_ item: DAVEntry) { replacing = item; uploading = true }
@@ -1073,18 +1247,6 @@ struct LibraryView: View {
         defer { busy = false }
         do { try await DAV(account).move(item, to: target); await load(); await loadSize() }
         catch { message = connectionMessage(error) }
-    }
-}
-
-private struct FileActionStyle: ButtonStyle {
-    let destructive: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(destructive ? Color.red : Color.primary)
-            .padding(.horizontal, 8)
-            .background(configuration.isPressed ? Color.accentColor.opacity(0.16) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 6))
     }
 }
 
