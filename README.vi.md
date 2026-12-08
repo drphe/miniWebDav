@@ -1,6 +1,6 @@
 # TranferIt cho iPhone
 
-TranferIt kết nối với máy chủ TranferIt Windows bằng WebDAV. Dùng **Windows v0.10.8** để nhận tệp qua Bonjour, tải chứng chỉ qua cổng dự phòng và đồng bộ qua Cloudflare.
+TranferIt kết nối với máy chủ TranferIt Windows bằng WebDAV. Dùng **Windows v0.10.9** để nhận tệp qua Bonjour, duy trì gửi tệp lớn trên mạng chậm và đồng bộ qua Cloudflare.
 
 ## Máy chủ và chứng chỉ
 
@@ -18,8 +18,8 @@ TranferIt kết nối với máy chủ TranferIt Windows bằng WebDAV. Dùng **
 ## Duyệt và truyền tệp
 
 - Tìm theo tên trong thư mục đang mở. Cuối danh sách hiển thị số tệp, thư mục và dung lượng. **Xem** và **Tải xuống** hiển thị tiến độ và nút hủy. Các thao tác vuốt khả dụng theo quyền chia sẻ.
-- Trong **Truyền tệp → Gửi**, quét QR nhận của TranferIt trên PC, bấm **Chọn tệp**, rồi bấm **Gửi**. Nếu QR dùng HTTPS LAN, cài CA cho địa chỉ IP đó trong app trước.
-- Trong **Truyền tệp → Nhận**, để tab mở và giữ iPhone cùng Wi-Fi. Trên PC, chọn **Gửi → LocalSend → TranferIt iPhone**. Sau khi bạn xác nhận trên iPhone, tệp đến được lưu trong **Tệp → Trên iPhone → TranferIt → Download**.
+- Trong **Truyền tệp → Gửi**, quét QR nhận của TranferIt trên PC, bấm **Chọn tệp**, rồi bấm **Gửi**. Với HTTPS LAN, app có thể dùng lại CA đã lưu. Nếu cần thêm CA, chọn **Cài chứng chỉ cho PC này** sau khi quét và đối chiếu SHA‑256 trong tab **Kết nối** của TranferIt trên Windows.
+- Trong **Truyền tệp → Nhận**, để tab mở và giữ iPhone cùng Wi-Fi. Trên PC, chọn **Gửi → LocalSend → TranferIt iPhone**. Sau khi bạn xác nhận trên iPhone, tệp đến được lưu trong **Tệp → Trên iPhone → TranferIt → Download**. Khi truyền dữ liệu, app hiển thị dung lượng, tốc độ và thời gian còn lại.
 
 ## Tải và build
 

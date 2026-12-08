@@ -951,17 +951,7 @@ struct GlassSurface: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        Group {
-            if #available(iOS 26.0, *) {
-                Color.clear.glassEffect(.regular, in: shape)
-            } else {
-                shape.fill(.thinMaterial)
-                    .overlay {
-                        shape.fill(LinearGradient(colors: [.white.opacity(scheme == .dark ? 0.14 : 0.48), .clear],
-                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
-                    }
-            }
-        }
+        backdrop(shape)
         .overlay {
             shape.strokeBorder(
                 LinearGradient(colors: [.white.opacity(0.76), .white.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing),
@@ -969,6 +959,27 @@ struct GlassSurface: View {
             )
         }
         .shadow(color: .black.opacity(scheme == .dark ? 0.16 : 0.06), radius: 11, y: 5)
+    }
+
+    @ViewBuilder
+    private func backdrop(_ shape: RoundedRectangle) -> some View {
+#if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            Color.clear.glassEffect(.regular, in: shape)
+        } else {
+            tintFallback(shape)
+        }
+#else
+        tintFallback(shape)
+#endif
+    }
+
+    private func tintFallback(_ shape: RoundedRectangle) -> some View {
+        shape.fill(.thinMaterial)
+            .overlay {
+                shape.fill(LinearGradient(colors: [.white.opacity(scheme == .dark ? 0.14 : 0.48), .clear],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
     }
 }
 
