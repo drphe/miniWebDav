@@ -611,8 +611,6 @@ struct LibraryView: View {
     @State private var downloadTask: Task<Void, Never>?
     @State private var bytesReceived: Int64 = 0
     @State private var bytesExpected: Int64 = 0
-    @State private var pendingPreview: URL?
-    @State private var pendingExport: URL?
 
     private struct ExportedFile: Identifiable {
         var id: URL { url }
@@ -671,7 +669,7 @@ struct LibraryView: View {
         } message: { item in
             Text(item.name + (item.directory ? " và toàn bộ nội dung bên trong sẽ bị xóa trên máy chủ." : " sẽ bị xóa trên máy chủ."))
         }
-        .onChange(of: downloading?.id) { if $0 == nil { showDownloaded() } }
+        .onDisappear { if downloading != nil { cancelDownload() } }
         .overlay {
             if let downloading { downloadPanel(downloading) }
             if let renaming { renamePanel(renaming) }
@@ -679,7 +677,7 @@ struct LibraryView: View {
     }
 
     private func downloadPanel(_ item: DAVEntry) -> some View {
-        GlassPopup(symbol: "doc.badge.arrow.down", title: "Đang tải tệp") {
+        GlassPopup(symbol: "doc.fill", title: "Đang tải tệp") {
             Text(item.name).font(.subheadline).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if bytesExpected > 0 {
@@ -812,7 +810,8 @@ struct LibraryView: View {
             do {
                 let url = try await StorageTools.cachedFile(DAV(account), item, progress: progress)
                 try Task.checkCancellation()
-                if externally { pendingExport = url } else { pendingPreview = url }
+                downloading = nil
+                if externally { exporting = ExportedFile(url: url) } else { preview = url }
                 message = ""
             } catch {
                 if !Task.isCancelled { message = connectionMessage(error) }
@@ -824,11 +823,6 @@ struct LibraryView: View {
         downloadTask?.cancel()
         downloadTask = nil
         downloading = nil
-    }
-
-    private func showDownloaded() {
-        if let url = pendingExport { exporting = ExportedFile(url: url); pendingExport = nil }
-        if let url = pendingPreview { preview = url; pendingPreview = nil }
     }
 
     private func promptRename(_ item: DAVEntry) { newName = item.name; renaming = item }
