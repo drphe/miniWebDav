@@ -135,14 +135,25 @@ enum FolderSync {
                 continue
             }
             if phone?.directory == true || pc?.directory == true {
-                if phone != nil, pc == nil, settings.direction.sends {
-                    try await dav.makeFolder(remoteRoot.appendingPathComponent(path, isDirectory: true))
+                if phone == nil || pc == nil {
+                    // A removed folder stays absent on that device, and its survivor stays intact.
+                    if previous[path]?.etag == "" {
+                        blocked.insert(path)
+                        continue
+                    }
+                    if phone != nil && settings.direction.sends {
+                        try await dav.makeFolder(remoteRoot.appendingPathComponent(path, isDirectory: true))
+                    } else if pc != nil && settings.direction.receives {
+                        try localDirectory(localRoot.appendingPathComponent(path, isDirectory: true))
+                    } else {
+                        blocked.insert(path)
+                        continue
+                    }
                 }
-                if pc != nil, phone == nil, settings.direction.receives {
-                    try localDirectory(localRoot.appendingPathComponent(path, isDirectory: true))
-                }
+                next[path] = Version(digest: "", etag: "")
                 continue
             }
+            if previous[path] != nil && (phone == nil || pc == nil) { continue }
             let phoneURL = localRoot.appendingPathComponent(path)
             let pcURL = remoteRoot.appendingPathComponent(path)
             let digest = try phone.map { try hash($0.url) }

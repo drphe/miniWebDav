@@ -507,14 +507,14 @@ struct LibraryView: View {
                     if !item.directory || canChange(item) {
                         Menu {
                             if !item.directory {
-                                Button("Xem", systemImage: "eye") { Task { await open(item, externally: false) } }
-                                Button("Tải xuống / Mở bằng…", systemImage: "square.and.arrow.up") {
-                                    Task { await open(item, externally: true) }
+                                Button { Task { await open(item, externally: false) } } label: { Label("Xem", systemImage: "eye") }
+                                Button { Task { await open(item, externally: true) } } label: {
+                                    Label("Tải xuống / Mở bằng…", systemImage: "square.and.arrow.up")
                                 }
                             }
                             if canChange(item) {
-                                Button("Di chuyển", systemImage: "folder") { moving = item }
-                                Button("Xóa", systemImage: "trash", role: .destructive) { deleting = item }
+                                Button { moving = item } label: { Label("Di chuyển", systemImage: "folder") }
+                                Button(role: .destructive) { deleting = item } label: { Label("Xóa", systemImage: "trash") }
                             }
                         } label: {
                             Image(systemName: "ellipsis.circle").padding(.horizontal, 8)
