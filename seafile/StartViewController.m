@@ -60,7 +60,7 @@
     self.title = NSLocalizedString(@"Accounts", @"Seafile");
     
     // Set up welcome and message labels
-    self.welcomeLabel.text = [NSString stringWithFormat:NSLocalizedString(@"Welcome to %@", @"Seafile"), APP_NAME];
+    self.welcomeLabel.text = [NSString stringWithFormat:NSLocalizedString(@"Welcome to %@", @"Seafile"), @"TranferIt"];
     self.msgLabel.text = NSLocalizedString(@"Choose an account to start", @"Seafile");
     [self pinWelcomeLabelToSafeArea];
 

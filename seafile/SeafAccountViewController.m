@@ -22,6 +22,7 @@
 #import "SeafAccountTaskQueue.h"
 #import "SeafTheme.h"
 #import "SeafNavigationBarStyler.h"
+#import "TranferItLibraryViewController.h"
 
 
 #define HTTP @"http://"
@@ -37,6 +38,7 @@
 @property (strong, nonatomic) IBOutlet UISwitch *httpsSwitch;
 @property (strong, nonatomic) IBOutlet UILabel *httpsLabel;
 @property (weak, nonatomic) IBOutlet UIButton *privacyPolicyButton;
+@property (strong, nonatomic) UISegmentedControl *serverType;
 @property StartViewController *startController;
 @property SeafConnection *connection;
 @property int type;
@@ -168,6 +170,16 @@
     }
     if (!password || password.length < 1) {
         [self alertWithTitle:NSLocalizedString(@"Password required", @"Seafile")];
+        return;
+    }
+    if (self.serverType && self.serverType.selectedSegmentIndex == 0) {
+        if ([username containsString:@":"]) {
+            [self alertWithTitle:NSLocalizedString(@"Tên đăng nhập không được chứa dấu hai chấm.", nil)];
+            return;
+        }
+        TranferItLibraryViewController *library = [[TranferItLibraryViewController alloc]
+            initWithServer:[NSURL URLWithString:url] username:username password:password];
+        [self.navigationController pushViewController:library animated:YES];
         return;
     }
     // Check if this is editing an existing account and account information hasn't changed
@@ -310,6 +322,13 @@
 
     UIStackView *form = [[UIStackView alloc] initWithArrangedSubviews:
                         @[self.serverTextField, self.usernameTextField, self.passwordTextField, self.loginButton]];
+    if (!self.connection) {
+        self.serverType = [[UISegmentedControl alloc] initWithItems:@[@"TranferIt", @"Seafile"]];
+        self.serverType.selectedSegmentIndex = 0;
+        self.serverType.accessibilityLabel = NSLocalizedString(@"Loại máy chủ", nil);
+        [self.serverType addTarget:self action:@selector(changeServerType) forControlEvents:UIControlEventValueChanged];
+        [form insertArrangedSubview:self.serverType atIndex:0];
+    }
     form.axis = UILayoutConstraintAxisVertical;
     form.spacing = 14;
     form.translatesAutoresizingMaskIntoConstraints = NO;
@@ -337,6 +356,16 @@
     ]];
 }
 
+- (void)changeServerType
+{
+    BOOL tranferIt = self.serverType.selectedSegmentIndex == 0;
+    NSUserDefaults *settings = NSUserDefaults.standardUserDefaults;
+    self.serverTextField.placeholder = tranferIt ? @"http://192.168.1.10:8080" : @"https://seafile.example.com";
+    self.serverTextField.text = tranferIt ? [settings stringForKey:@"TranferItServer"] : nil;
+    self.usernameTextField.text = tranferIt ? [settings stringForKey:@"TranferItUsername"] : nil;
+    self.passwordTextField.text = nil;
+}
+
 - (void)viewDidLoad
 {
     [super viewDidLoad];
@@ -346,6 +375,7 @@
             initWithBarButtonSystemItem:UIBarButtonSystemItemCancel target:self action:@selector(cancel:)];
         self.serverTextField.text = self.connection.address;
         self.usernameTextField.text = self.connection.username;
+        if (self.serverType) [self changeServerType];
         [SeafNavigationBarStyler applyStandardAppearanceToNavigationController:self.navigationController];
         return;
     }

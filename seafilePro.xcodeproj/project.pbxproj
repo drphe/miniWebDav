@@ -33,6 +33,7 @@
 		54C4AFF644848BCCEC57A26A /* local-image-nomal@3x.png in Resources */ = {isa = PBXBuildFile; fileRef = 7F320B5A628F92203C751439 /* local-image-nomal@3x.png */; };
 		56DB1993988B280F04E989C4 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 87E537A11225E57B9C2B3363 /* Foundation.framework */; };
 		5704C6D31753A1380028F4FE /* IntelligentSplitViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 5704C6D11753A1380028F4FE /* IntelligentSplitViewController.m */; settings = {COMPILER_FLAGS = "-fno-objc-arc"; }; };
+		CC1C00000000000000000001 /* TranferItLibraryViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = CC1C00000000000000000002 /* TranferItLibraryViewController.m */; };
 		570DFAC716A15D0100ADD5F2 /* SeafAccountViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 570DFAC416A15D0100ADD5F2 /* SeafAccountViewController.m */; };
 		571617B91BE39FBD00792316 /* SeafPhoto.m in Sources */ = {isa = PBXBuildFile; fileRef = 571617B81BE39FBD00792316 /* SeafPhoto.m */; };
 		571D8CAC1677881400F1A22C /* SeafAppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 57DB828315A833FA00097CEC /* SeafAppDelegate.m */; };
@@ -1040,6 +1041,8 @@
 		5704C6D01753A1380028F4FE /* IntelligentSplitViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = IntelligentSplitViewController.h; sourceTree = "<group>"; };
 		5704C6D11753A1380028F4FE /* IntelligentSplitViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = IntelligentSplitViewController.m; sourceTree = "<group>"; };
 		570DFAC316A15D0100ADD5F2 /* SeafAccountViewController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SeafAccountViewController.h; sourceTree = "<group>"; };
+		CC1C00000000000000000002 /* TranferItLibraryViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TranferItLibraryViewController.m; sourceTree = "<group>"; };
+		CC1C00000000000000000003 /* TranferItLibraryViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TranferItLibraryViewController.h; sourceTree = "<group>"; };
 		570DFAC416A15D0100ADD5F2 /* SeafAccountViewController.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; lineEnding = 0; path = SeafAccountViewController.m; sourceTree = "<group>"; };
 		571617B81BE39FBD00792316 /* SeafPhoto.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = SeafPhoto.m; sourceTree = "<group>"; };
 		571ABF511625DF31005C9B08 /* DownloadingProgressView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DownloadingProgressView.h; sourceTree = "<group>"; };
@@ -1655,6 +1658,8 @@
 				57655331161BEA40005E5327 /* FailToPreview.m */,
 				570DFAC316A15D0100ADD5F2 /* SeafAccountViewController.h */,
 				570DFAC416A15D0100ADD5F2 /* SeafAccountViewController.m */,
+				CC1C00000000000000000002 /* TranferItLibraryViewController.m */,
+				CC1C00000000000000000003 /* TranferItLibraryViewController.h */,
 				5775EA0E17476FAD000A1765 /* SeafActivityViewController.h */,
 				5775EA0F17476FAD000A1765 /* SeafActivityViewController.m */,
 				574456821774922B00EA46A6 /* SeafAppDelegate.h */,
@@ -3617,6 +3622,7 @@
 				BAF4344D2EA23D880002ECD1 /* OutlineItemModel.m in Sources */,
 				BAF4344E2EA23D880002ECD1 /* SeafSdocWebViewController.m in Sources */,
 				570DFAC716A15D0100ADD5F2 /* SeafAccountViewController.m in Sources */,
+				CC1C00000000000000000001 /* TranferItLibraryViewController.m in Sources */,
 				BA896D162EE2EB4500EC9CE2 /* SeafSdocEditorToolbar.m in Sources */,
 				BA38EEE92DD1A80F00EF10E2 /* SeafPGThumbnailCell.m in Sources */,
 				BA38EEEA2DD1A80F00EF10E2 /* SeafPGThumbnailCellViewModel.m in Sources */,
