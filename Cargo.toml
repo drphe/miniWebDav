@@ -1,0 +1,63 @@
+[package]
+name = "tranferit"
+version = "0.10.11"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+arboard = { version = "3.7", default-features = false }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
+axum-server = { version = "0.8", features = ["tls-rustls-no-provider"] }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+dav-server = { version = "0.12", default-features = false, features = ["localfs"] }
+eframe = { version = "0.32", default-features = false, features = ["default_fonts", "glow", "x11"] }
+flate2 = "1"
+form_urlencoded = "1"
+futures-util = "0.3"
+getrandom = "0.4"
+http-body = "1"
+if-addrs = "0.15"
+mdns-sd = "0.22"
+mime_guess = "2"
+percent-encoding = "2"
+qrcode = { version = "0.14", default-features = false }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+socket2 = { version = "0.6", features = ["all"] }
+subtle = "2"
+tempfile = "3"
+time = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "fs", "io-util"] }
+tokio-rustls = { version = "0.26", default-features = false }
+tokio-util = { version = "0.7", features = ["io"] }
+tower-http = { version = "0.6", default-features = false, features = ["add-extension"] }
+unicode-normalization = "0.1"
+webbrowser = "1"
+zip = { version = "9.9.0", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+dunce = "1"
+image = { version = "0.25", default-features = false, features = ["ico", "jpeg"] }
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_System_Power", "Win32_System_LibraryLoader", "Win32_UI_Shell", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi"] }
+windows = { version = "0.62", features = [
+  "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Foundation", "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi",
+  "Win32_Media_Audio", "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
+  "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
+] }
+winreg = "0.55"
+
+[build-dependencies]
+embed-resource = "3"
+flate2 = "1"
+sha2 = "0.10"
+
+[profile.release]
+strip = true

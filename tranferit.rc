@@ -1,0 +1,26 @@
+1 ICON "assets/tranferit.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,10,9,0
+PRODUCTVERSION 0,10,9,0
+FILEFLAGSMASK 0x3fL
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "TranferIt"
+            VALUE "FileVersion", "0.10.9"
+            VALUE "InternalName", "tranferit"
+            VALUE "OriginalFilename", "Tranferit-x64.exe"
+            VALUE "ProductName", "TranferIt"
+            VALUE "ProductVersion", "0.10.9"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

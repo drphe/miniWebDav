@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Màn hình phụ · TranferIt</title>
+  <style>
+    * { box-sizing: border-box }
+    :root { font: 15px system-ui, sans-serif; color-scheme: dark; color: #edf7f5; background: #0b1113 }
+    body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column }
+    header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      padding: 10px max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left)); background: #182629 }
+    strong { font-size: 18px }
+    .actions, #view-options { display: flex; gap: 8px; flex-wrap: wrap }
+    button, select { min-height: 38px; border: 1px solid #44645f; background: #243b39; color: inherit; border-radius: 6px;
+      padding: 4px 12px; font: inherit; cursor: pointer }
+    button:hover, button[aria-pressed=true] { background: #1d5f54 }
+    main { flex: 1; position: relative; min-height: 0; display: grid; place-items: center; overflow: hidden }
+    #surface { position: absolute; top: 50%; left: 50%; overflow: hidden; pointer-events: none }
+    #picture { width: 100%; height: 100%; display: block }
+    #pointer { position: absolute; width: 16px; height: 21px; overflow: visible }
+    #native-video { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: .01; pointer-events: none }
+    #status, #disconnect { position: relative; margin: 12px; padding: 10px 14px; border-radius: 6px; background: #172527; text-align: center }
+    #disconnect { position: absolute; z-index: 2; background: #482127; color: #fff2f1 }
+    .immersive header { display: none }
+    #full-controls { position: fixed; z-index: 3; top: max(8px, env(safe-area-inset-top));
+      right: max(8px, env(safe-area-inset-right)) }
+    #full-settings { display: grid; place-items: center; width: 36px; min-height: 36px; padding: 0;
+      border-radius: 50%; border-color: #ffffff55; background: #101819cf }
+    #full-settings:hover, #full-settings[aria-expanded=true] { background: #243b39 }
+    #full-settings svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8 }
+    #full-options { position: absolute; top: calc(100% + 8px); right: 0;
+      width: min(215px, calc(100vw - 32px)); max-height: calc(100dvh - 64px); overflow: auto;
+      display: grid; gap: 8px; padding: 8px; background: #182629;
+      border: 1px solid #44645f; border-radius: 8px; box-shadow: 0 7px 22px #0007 }
+    #full-options #view-options { display: grid }
+    #full-options button, #full-options select { width: 100%; text-align: left }
+    [hidden] { display: none !important }
+  </style>
+  <script src="/.screen-view.js" defer></script>
+</head>
+<body data-audio="%AUDIO%">
+  <header>
+    <strong>TranferIt</strong>
+    <div class="actions">
+      <button id="rotate" type="button" title="Xoay hình 90 độ">↻ Xoay</button>
+      <div id="view-options">
+        <select id="fit" aria-label="Cách vừa màn hình">
+          <option value="contain">Vừa khung</option>
+          <option value="cover">Phủ kín</option>
+          <option value="stretch">Kéo giãn</option>
+        </select>
+        <button id="sound" type="button" aria-pressed="false" hidden>Bật âm thanh</button>
+      </div>
+      <button id="full" type="button">Toàn màn hình</button>
+    </div>
+  </header>
+  <main>
+    <div id="surface">
+      <canvas id="picture" aria-label="Màn hình phụ" hidden></canvas>
+      <svg id="pointer" viewBox="0 0 16 21" aria-hidden="true" hidden><path fill="white" stroke="#172225" stroke-width="1.2" stroke-linejoin="round" d="M.7.7V17l4.1-4.4 3.4 7 2.9-1.3-3.4-7.1 6 .1Z"/></svg>
+    </div>
+    <p id="status" role="status">Đang kết nối…</p>
+    <aside id="disconnect" role="status" hidden></aside>
+  </main>
+  <video id="native-video" muted playsinline autoplay aria-hidden="true" hidden></video>
+  <div id="full-controls" hidden>
+    <button id="full-settings" type="button" aria-label="Cài đặt toàn màn hình" title="Cài đặt toàn màn hình" aria-controls="full-options" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9.7 3.2h4.6l.6 2.3 1.6.9 2.3-.6 2.3 4-1.7 1.7v1l1.7 1.7-2.3 4-2.3-.6-1.6.9-.6 2.3H9.7l-.6-2.3-1.6-.9-2.3.6-2.3-4 1.7-1.7v-1L2.9 9.8l2.3-4 2.3.6 1.6-.9z"/>
+        <circle cx="12" cy="12" r="3.1"/>
+      </svg>
+    </button>
+    <section id="full-options" aria-label="Tùy chọn xem toàn màn hình" hidden>
+      <button id="exit-full" type="button">Thoát toàn màn hình</button>
+    </section>
+  </div>
+</body>
+</html>

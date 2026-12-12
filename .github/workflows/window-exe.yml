@@ -1,0 +1,41 @@
+name: Build TranferIt Windows EXE
+
+on:
+  push:
+    branches: [rust-download, main]
+  workflow_dispatch:
+
+jobs:
+  build-exe:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Prepare embedded cloudflared helper
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP "cloudflared.exe"
+          $gz = Join-Path $env:RUNNER_TEMP "cloudflared.exe.gz"
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile $exe
+          $in = [System.IO.File]::OpenRead($exe)
+          $out = [System.IO.File]::Create($gz)
+          $gzip = New-Object System.IO.Compression.GzipStream($out, [System.IO.Compression.CompressionLevel]::Optimal)
+          $in.CopyTo($gzip)
+          $gzip.Close()
+          $out.Close()
+          $in.Close()
+          "TRANFERIT_CLOUDFLARED_GZIP=$gz" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Build release EXE
+        run: cargo build --release --locked
+      - name: Package Tranferit-x64.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target\release\tranferit.exe dist\Tranferit-x64.exe
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Tranferit-x64
+          path: dist/Tranferit-x64.exe
+          if-no-files-found: error
